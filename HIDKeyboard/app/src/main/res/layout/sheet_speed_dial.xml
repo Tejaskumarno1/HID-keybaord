@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp"
+    android:background="@drawable/u_bg_sheet">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="16dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Speed dial"
+            android:textColor="@color/g_text_primary"
+            android:textSize="15sp"
+            android:fontFamily="sans-serif-medium" />
+
+        <FrameLayout
+            android:id="@+id/btn_close_speed_dial"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/u_bg_raised_sm"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_u_close" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Quick-switch host"
+        android:textColor="@color/g_text_muted"
+        android:textSize="12sp"
+        android:layout_marginBottom="8dp" />
+
+    <LinearLayout
+        android:id="@+id/speed_dial_hosts_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_marginBottom="12dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Instant actions"
+        android:textColor="@color/g_text_muted"
+        android:textSize="12sp"
+        android:layout_marginBottom="8dp" />
+
+    <!-- Paste Clipboard & Type -->
+    <LinearLayout
+        android:id="@+id/sd_action_paste_type"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/u_bg_raised_btn"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Paste clipboard &amp; type"
+            android:textColor="@color/g_text_primary"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_u_paste" />
+    </LinearLayout>
+
+    <!-- Send Enter Keystroke -->
+    <LinearLayout
+        android:id="@+id/sd_action_send_enter"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/u_bg_raised_btn"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Send Enter keystroke"
+            android:textColor="@color/g_text_primary"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="Enter"
+            android:textColor="@color/g_text_primary"
+            android:textSize="11sp"
+            android:fontFamily="monospace"
+            android:background="@drawable/u_bg_keycap" />
+    </LinearLayout>
+
+    <!-- Make Discoverable -->
+    <LinearLayout
+        android:id="@+id/sd_action_discoverable"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/u_bg_raised_btn"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Make discoverable (120s)"
+            android:textColor="@color/g_text_primary"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_u_bt" />
+    </LinearLayout>
+
+    <!-- Toggle Graphite Theme -->
+    <LinearLayout
+        android:id="@+id/sd_action_toggle_theme"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/u_bg_raised_btn"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:id="@+id/sd_theme_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Switch Graphite theme"
+            android:textColor="@color/g_text_primary"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium" />
+
+        <TextView
+            android:id="@+id/sd_theme_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="Dark / Light"
+            android:textColor="@color/g_text_secondary"
+            android:textSize="11sp"
+            android:fontFamily="monospace"
+            android:background="@drawable/u_bg_keycap" />
+    </LinearLayout>
+
+    <!-- Stop & Release All Keys -->
+    <LinearLayout
+        android:id="@+id/sd_action_release_keys"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:background="@drawable/u_btn_danger"
+        android:clickable="true"
+        android:focusable="true">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Stop &amp; release all keys"
+            android:textColor="@color/g_btn_danger_text"
+            android:textSize="12sp"
+            android:fontFamily="sans-serif-medium" />
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_u_stop" />
+    </LinearLayout>
+
+</LinearLayout>

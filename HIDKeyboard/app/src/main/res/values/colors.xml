@@ -1,36 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="md_theme_light_primary">#0061A4</color>
-    <color name="md_theme_light_onPrimary">#FFFFFF</color>
-    <color name="md_theme_light_primaryContainer">#D1E4FF</color>
-    <color name="md_theme_light_onPrimaryContainer">#001D36</color>
-    <color name="md_theme_light_secondary">#535F70</color>
-    <color name="md_theme_light_onSecondary">#FFFFFF</color>
-    <color name="md_theme_light_secondaryContainer">#D7E3F7</color>
-    <color name="md_theme_light_onSecondaryContainer">#101C2B</color>
-    <color name="md_theme_light_error">#BA1A1A</color>
-    <color name="md_theme_light_errorContainer">#FFDAD6</color>
-    <color name="md_theme_light_onError">#FFFFFF</color>
-    <color name="md_theme_light_onErrorContainer">#410002</color>
-    <color name="md_theme_light_background">#FDFBFF</color>
-    <color name="md_theme_light_onBackground">#1A1C1E</color>
-    <color name="md_theme_light_surface">#FDFBFF</color>
-    <color name="md_theme_light_onSurface">#1A1C1E</color>
-    
-    <color name="md_theme_dark_primary">#9ECAFF</color>
-    <color name="md_theme_dark_onPrimary">#003258</color>
-    <color name="md_theme_dark_primaryContainer">#00497D</color>
-    <color name="md_theme_dark_onPrimaryContainer">#D1E4FF</color>
-    <color name="md_theme_dark_secondary">#BBC7DB</color>
-    <color name="md_theme_dark_onSecondary">#253140</color>
-    <color name="md_theme_dark_secondaryContainer">#3B4858</color>
-    <color name="md_theme_dark_onSecondaryContainer">#D7E3F7</color>
-    <color name="md_theme_dark_error">#FFB4AB</color>
-    <color name="md_theme_dark_errorContainer">#93000A</color>
-    <color name="md_theme_dark_onError">#690005</color>
-    <color name="md_theme_dark_onErrorContainer">#FFDAD6</color>
-    <color name="md_theme_dark_background">#1A1C1E</color>
-    <color name="md_theme_dark_onBackground">#E2E2E6</color>
-    <color name="md_theme_dark_surface">#1A1C1E</color>
-    <color name="md_theme_dark_onSurface">#E2E2E6</color>
+    <!-- Unslop Graphite Light Ramp -->
+    <color name="g_deep">#F4F4F5</color>
+    <color name="g_page">#FAFAFA</color>
+    <color name="g_card">#FFFFFF</color>
+    <color name="g_raised">#F4F4F5</color>
+    <color name="g_active">#FFFFFF</color>
+    <color name="g_hairline">#14171717</color>
+    <color name="g_hairline_active">#29171717</color>
+    <color name="g_top_highlight">#00FFFFFF</color>
+
+    <!-- 3 Text Roles -->
+    <color name="g_text_primary">#171717</color>
+    <color name="g_text_secondary">#525252</color>
+    <color name="g_text_muted">#737373</color>
+
+    <!-- Signal Amber Accent (4.5:1+ contrast on light) -->
+    <color name="g_accent">#D97706</color>
+    <color name="g_accent_ink">#B45309</color>
+    <color name="g_accent_on">#FFFFFF</color>
+
+    <!-- Toned Semantics -->
+    <color name="g_pos">#16A34A</color>
+    <color name="g_neg">#DC2626</color>
+
+    <!-- Deliberate Primary & Toned Danger Controls -->
+    <color name="g_btn_primary_bg">#171717</color>
+    <color name="g_btn_primary_text">#FFFFFF</color>
+    <color name="g_btn_primary_border">#171717</color>
+    <color name="g_btn_danger_bg">#14DC2626</color>
+    <color name="g_btn_danger_border">#38DC2626</color>
+    <color name="g_btn_danger_text">#B91C1C</color>
+
+    <!-- Signature Molded Keycap -->
+    <color name="g_keycap_bg">#FFFFFF</color>
+    <color name="g_keycap_border">#24171717</color>
+    <color name="g_keycap_lip">#1F171717</color>
+    <color name="g_ripple">#14171717</color>
+
+    <!-- Instrument Gauge & Slider -->
+    <color name="g_track">#1A171717</color>
+    <color name="g_tick">#38171717</color>
+    <color name="g_thumb_border">#FFFFFF</color>
+    <color name="g_scrim">#80000000</color>
 </resources>

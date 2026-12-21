@@ -255,6 +255,29 @@ public class UsbHidManager {
     }
 
     /**
+     * Send an arbitrary 8-byte HID key press + release via USB /dev/hidg0.
+     */
+    public boolean sendRawHidKey(byte modifier, byte keyCode) {
+        try {
+            byte[] pressReport = KeyboardTranslator.buildReport(modifier, keyCode);
+            byte[] releaseReport = KeyboardTranslator.buildEmptyReport();
+            if (hidOutputStream != null) {
+                hidOutputStream.write(pressReport);
+                hidOutputStream.flush();
+                Thread.sleep(8);
+                hidOutputStream.write(releaseReport);
+                hidOutputStream.flush();
+                return true;
+            } else {
+                return sendKeyViaRoot(pressReport, releaseReport);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to send raw USB HID key", e);
+            return false;
+        }
+    }
+
+    /**
      * Send a single key press + release for a character via USB HID.
      */
     public boolean sendKey(char c) {

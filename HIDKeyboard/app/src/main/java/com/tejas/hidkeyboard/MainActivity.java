@@ -2,7 +2,11 @@ package com.tejas.hidkeyboard;
 
 import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -10,81 +14,213 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.util.Log;
+import android.text.Editable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
+import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.SeekBar;
-
-import com.google.android.material.slider.Slider;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String TAG = "HIDKeyboard";
     private static final int REQUEST_PERMISSIONS = 100;
-    private static final int REQUEST_ENABLE_BT = 101;
+
     private static final String PREFS = "hid_prefs";
     private static final String PREF_LAST_IP = "last_ip";
+    private static final String PREF_RECENT_IPS = "recent_ips";
     private static final String PREF_LAST_MODE = "last_mode";
     private static final String PREF_LAST_BT_MAC = "last_bt_mac";
+    private static final String PREF_DELAY_MS = "delay_ms";
+    private static final String PREF_FOCUS_SEC = "focus_sec";
+    private static final String PREF_NIGHT_MODE = "night_mode";
+    private static final String PREF_SNIPPET_1 = "snippet_1";
+    private static final String PREF_SNIPPET_2 = "snippet_2";
+    private static final String PREF_SNIPPET_3 = "snippet_3";
 
-    // Mode constants
     private static final int MODE_WIFI = 0;
     private static final int MODE_BLUETOOTH = 1;
     private static final int MODE_USB = 2;
 
-    // UI
-    private EditText textInput, ipInput;
-    private Button btnStartStop, btnPauseResume, btnConnect, btnRefreshDevices, btnDiscoverable;
-    private View btnClear, btnClearLog, btnCopyLog;
-    private View helpWifi, helpBt, helpUsb;
-    private Spinner deviceSpinner;
-    private TextView statusText, connectionStatus, progressText, charCountText, speedLabel;
-    private ProgressBar progressBar;
-    private Slider speedSlider;
-    private LinearLayout btSection, wifiSection, usbSection;
-    private View typingSection;
-    private ScrollView logScrollView;
-    private TextView logText;
-    private RadioGroup modeRadioGroup;
+    private static final String DEFAULT_SNIPPET_1 = "ssh deploy@192.168.1.42 \"docker compose pull && docker compose up -d\"\n";
+    private static final String DEFAULT_SNIPPET_2 = "#!/bin/bash\nsudo nginx -t && sudo systemctl reload nginx\nsystemctl status nginx --no-pager\n";
+    private static final String DEFAULT_SNIPPET_3 = "fs0:\\EFI\\BOOT\\BOOTX64.EFI -v\n";
 
-    // Managers
+    private static class LogEntry {
+        final String time;
+        final String tag;
+        final String message;
+
+        LogEntry(String time, String tag, String message) {
+            this.time = time;
+            this.tag = tag;
+            this.message = message;
+        }
+    }
+
+    // Header & Toast
+    private View statusDot, btnOpenGuide, brandHeaderBox;
+    private TextView statusText, connectionStatus;
+    private View topToastBanner;
+    private TextView topToastText;
+
+    // Protocol Tabs
+    private LinearLayout tabWifi, tabBt, tabUsb;
+    private TextView textTabWifi, textTabBt, textTabUsb;
+    private LinearLayout btSection, wifiSection, usbSection;
+
+    // Bluetooth Views
+    private LinearLayout activeHostRow, btRecoveryBanner;
+    private ImageView activeHostIcon, otherDevicesChevron;
+    private TextView activeHostName, activeHostSub, btnBtConnect;
+    private View otherDevicesHeader, btnToggleOtherDevices, btnRefreshDevices;
+    private TextView otherDevicesLabel, otherDevicesToggleText, btnDiscoverable;
+    private LinearLayout otherDevicesQuickRow, otherDevicesFullList;
+    private View btnRecoveryDiscoverable, btnRecoveryRetry;
+
+    // WiFi & USB Views
+    private EditText ipInput;
+    private TextView wifiStateBadge, wifiSocketCaption, btnWifiConnect, helpWifi;
+    private View wifiRecentSection;
+    private LinearLayout wifiRecentRow;
+    private TextView usbRootStatus, btnUsbConnect, helpUsb;
+
+    // Countdown Card
+    private View countdownCard, btnCancelCountdown;
+    private TextView countdownTimerText, countdownSubtitle;
+
+    // Velocity Instrument
+    private VelocityGaugeView velocityGauge;
+    private ZoneVelocitySliderView zoneSlider;
+    private TextView speedLabel, wpmLabel, etaLabel, msBoxLabel, cadenceNameLabel;
+    private View btnStepFaster, btnStepSlower;
+    private LinearLayout zoneTurbo, zoneFast, zoneHuman, zoneBios;
+    private View dotZoneTurbo, dotZoneFast, dotZoneHuman, dotZoneBios;
+    private TextView titleZoneTurbo, titleZoneFast, titleZoneHuman, titleZoneBios;
+
+    // Payload & Stream Views
+    private TextView payloadHeaderTitle, charCountText, expandPayloadLabel;
+    private View btnPastePayload, btnExpandPayload, snippetsRow, keycapsSection;
+    private TextView btnSnippet1, btnSnippet2, btnSnippet3;
+    private EditText textInput;
+    private TextView liveStreamView;
+    private View keyEsc, keyTab, keyEnter, keyCtrlC, keyGui;
+    private TextView focus0s, focus3s, focus5s;
+    private LinearLayout btnStartStop, btnPauseResume;
+    private ImageView iconStartStop, iconPauseResume;
+    private TextView textStartStop, textPauseResume;
+    private View btnClear;
+    private ProgressBar progressBar;
+    private TextView progressText, activeKeyCap;
+    private View activeKeyGroup, completionStatsRow;
+    private TextView statSentVal, statSkippedVal, statDurationVal;
+
+    // Log & Speed Dial
+    private View btnToggleLog, btnSpeedDial, logCard;
+    private TextView logTickerText, logCountText, logText;
+    private ImageView logChevronIcon;
+    private ScrollView logScrollView;
+    private View btnCopyLog, btnClearLog;
+    private TextView logFilterAll, logFilterLink, logFilterBt, logFilterErr;
+
+    // Managers & State
     private BluetoothHidManager hidManager;
     private UsbHidManager usbManager;
     private NetworkManager networkManager;
-    private List<BluetoothDevice> pairedDevicesList = new ArrayList<>();
+    private final List<BluetoothDevice> pairedDevicesList = new ArrayList<>();
+    private final List<LogEntry> logEntries = new ArrayList<>();
 
-    // State
+    private int currentMode = MODE_BLUETOOTH;
+    private int selectedBtIndex = 0;
+    private boolean showAllOtherDevices = false;
+    private boolean payloadExpanded = false;
+    private boolean logExpanded = false;
+    private String activeLogFilter = "ALL";
+    private int typingDelayMs = 45;
+    private int focusDelaySec = 3;
+    private int discoverableLeftSec = 0;
+
+    private volatile boolean isCountingDown = false;
     private volatile boolean isTyping = false;
     private volatile boolean isPaused = false;
+    private int countdownRemaining = 0;
     private Thread typingThread;
-    private int typingDelayMs = 50;
-    private int currentMode = MODE_BLUETOOTH; // Default matches XML checked state
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable hideToastRunnable = () -> {
+        if (topToastBanner != null) topToastBanner.setVisibility(View.GONE);
+    };
+    private final Runnable countdownTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isCountingDown) return;
+            countdownRemaining--;
+            if (countdownRemaining > 0) {
+                countdownTimerText.setText(countdownRemaining + "s");
+                setHeaderStatus("Starting in " + countdownRemaining + "s", 1);
+                textStartStop.setText("Focus host (" + countdownRemaining + "s)");
+                mainHandler.postDelayed(this, 1000);
+            } else {
+                isCountingDown = false;
+                countdownCard.setVisibility(View.GONE);
+                beginKeystrokeThread();
+            }
+        }
+    };
+    private final Runnable discoverableTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (discoverableLeftSec <= 0) {
+                btnDiscoverable.setText("Pair new (120s)");
+                btnDiscoverable.setTextColor(getColorCompat(R.color.g_text_primary));
+                return;
+            }
+            btnDiscoverable.setText(discoverableLeftSec + "s visible");
+            btnDiscoverable.setTextColor(getColorCompat(R.color.g_accent_ink));
+            discoverableLeftSec--;
+            mainHandler.postDelayed(this, 1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int savedNightMode = prefs.getInt(PREF_NIGHT_MODE, AppCompatDelegate.MODE_NIGHT_YES);
+        if (AppCompatDelegate.getDefaultNightMode() != savedNightMode) {
+            AppCompatDelegate.setDefaultNightMode(savedNightMode);
+        }
+
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
         initViews();
         setupListeners();
         loadPreferences();
@@ -92,288 +228,1555 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void initViews() {
-        textInput = findViewById(R.id.text_input);
-        ipInput = findViewById(R.id.ip_input);
-        btnStartStop = findViewById(R.id.btn_start_stop);
-        btnPauseResume = findViewById(R.id.btn_pause_resume);
-        btnConnect = findViewById(R.id.btn_connect);
-        btnClear = findViewById(R.id.btn_clear);
-        btnClearLog = findViewById(R.id.btn_clear_log);
-        btnCopyLog = findViewById(R.id.btn_copy_log);
-        helpWifi = findViewById(R.id.help_wifi);
-        helpBt = findViewById(R.id.help_bt);
-        helpUsb = findViewById(R.id.help_usb);
-        btnRefreshDevices = findViewById(R.id.btn_refresh_devices);
-        btnDiscoverable = findViewById(R.id.btn_discoverable);
-        deviceSpinner = findViewById(R.id.device_spinner);
+        brandHeaderBox = findViewById(R.id.brand_header_box);
+        statusDot = findViewById(R.id.status_dot);
         statusText = findViewById(R.id.status_text);
         connectionStatus = findViewById(R.id.connection_status);
-        progressText = findViewById(R.id.progress_text);
-        charCountText = findViewById(R.id.char_count_text);
-        speedLabel = findViewById(R.id.speed_label);
-        progressBar = findViewById(R.id.progress_bar);
-        speedSlider = findViewById(R.id.speed_seekbar);
-        typingSection = findViewById(R.id.typing_section);
+        btnOpenGuide = findViewById(R.id.btn_open_guide);
+        topToastBanner = findViewById(R.id.top_toast_banner);
+        topToastText = findViewById(R.id.top_toast_text);
+
+        tabWifi = findViewById(R.id.tab_wifi);
+        tabBt = findViewById(R.id.tab_bt);
+        tabUsb = findViewById(R.id.tab_usb);
+        textTabWifi = findViewById(R.id.text_tab_wifi);
+        textTabBt = findViewById(R.id.text_tab_bt);
+        textTabUsb = findViewById(R.id.text_tab_usb);
+
         btSection = findViewById(R.id.bt_section);
         wifiSection = findViewById(R.id.wifi_section);
         usbSection = findViewById(R.id.usb_section);
+
+        activeHostRow = findViewById(R.id.active_host_row);
+        activeHostIcon = findViewById(R.id.active_host_icon);
+        activeHostName = findViewById(R.id.active_host_name);
+        activeHostSub = findViewById(R.id.active_host_sub);
+        btnBtConnect = findViewById(R.id.btn_bt_connect);
+        btRecoveryBanner = findViewById(R.id.bt_recovery_banner);
+        btnRecoveryDiscoverable = findViewById(R.id.btn_recovery_discoverable);
+        btnRecoveryRetry = findViewById(R.id.btn_recovery_retry);
+
+        otherDevicesHeader = findViewById(R.id.other_devices_header);
+        otherDevicesLabel = findViewById(R.id.other_devices_label);
+        btnToggleOtherDevices = findViewById(R.id.btn_toggle_other_devices);
+        otherDevicesToggleText = findViewById(R.id.other_devices_toggle_text);
+        otherDevicesChevron = findViewById(R.id.other_devices_chevron);
+        otherDevicesQuickRow = findViewById(R.id.other_devices_quick_row);
+        otherDevicesFullList = findViewById(R.id.other_devices_full_list);
+        btnRefreshDevices = findViewById(R.id.btn_refresh_devices);
+        btnDiscoverable = findViewById(R.id.btn_discoverable);
+
+        ipInput = findViewById(R.id.ip_input);
+        wifiStateBadge = findViewById(R.id.wifi_state_badge);
+        wifiSocketCaption = findViewById(R.id.wifi_socket_caption);
+        wifiRecentSection = findViewById(R.id.wifi_recent_section);
+        wifiRecentRow = findViewById(R.id.wifi_recent_row);
+        helpWifi = findViewById(R.id.help_wifi);
+        btnWifiConnect = findViewById(R.id.btn_wifi_connect);
+
+        usbRootStatus = findViewById(R.id.usb_root_status);
+        helpUsb = findViewById(R.id.help_usb);
+        btnUsbConnect = findViewById(R.id.btn_usb_connect);
+
+        countdownCard = findViewById(R.id.countdown_card);
+        countdownTimerText = findViewById(R.id.countdown_timer_text);
+        countdownSubtitle = findViewById(R.id.countdown_subtitle);
+        btnCancelCountdown = findViewById(R.id.btn_cancel_countdown);
+
+        velocityGauge = findViewById(R.id.velocity_gauge);
+        zoneSlider = findViewById(R.id.zone_slider);
+        speedLabel = findViewById(R.id.speed_label);
+        wpmLabel = findViewById(R.id.wpm_label);
+        etaLabel = findViewById(R.id.eta_label);
+        msBoxLabel = findViewById(R.id.ms_box_label);
+        cadenceNameLabel = findViewById(R.id.cadence_name_label);
+        btnStepFaster = findViewById(R.id.btn_step_faster);
+        btnStepSlower = findViewById(R.id.btn_step_slower);
+
+        zoneTurbo = findViewById(R.id.zone_turbo);
+        zoneFast = findViewById(R.id.zone_fast);
+        zoneHuman = findViewById(R.id.zone_human);
+        zoneBios = findViewById(R.id.zone_bios);
+        dotZoneTurbo = findViewById(R.id.dot_zone_turbo);
+        dotZoneFast = findViewById(R.id.dot_zone_fast);
+        dotZoneHuman = findViewById(R.id.dot_zone_human);
+        dotZoneBios = findViewById(R.id.dot_zone_bios);
+        titleZoneTurbo = findViewById(R.id.title_zone_turbo);
+        titleZoneFast = findViewById(R.id.title_zone_fast);
+        titleZoneHuman = findViewById(R.id.title_zone_human);
+        titleZoneBios = findViewById(R.id.title_zone_bios);
+
+        payloadHeaderTitle = findViewById(R.id.payload_header_title);
+        charCountText = findViewById(R.id.char_count_text);
+        btnPastePayload = findViewById(R.id.btn_paste_payload);
+        btnExpandPayload = findViewById(R.id.btn_expand_payload);
+        expandPayloadLabel = findViewById(R.id.expand_payload_label);
+        snippetsRow = findViewById(R.id.snippets_row);
+        btnSnippet1 = findViewById(R.id.btn_snippet_1);
+        btnSnippet2 = findViewById(R.id.btn_snippet_2);
+        btnSnippet3 = findViewById(R.id.btn_snippet_3);
+        textInput = findViewById(R.id.text_input);
+        liveStreamView = findViewById(R.id.live_stream_view);
+        keycapsSection = findViewById(R.id.keycaps_section);
+        keyEsc = findViewById(R.id.key_esc);
+        keyTab = findViewById(R.id.key_tab);
+        keyEnter = findViewById(R.id.key_enter);
+        keyCtrlC = findViewById(R.id.key_ctrl_c);
+        keyGui = findViewById(R.id.key_gui);
+
+        focus0s = findViewById(R.id.focus_0s);
+        focus3s = findViewById(R.id.focus_3s);
+        focus5s = findViewById(R.id.focus_5s);
+
+        btnStartStop = findViewById(R.id.btn_start_stop);
+        iconStartStop = findViewById(R.id.icon_start_stop);
+        textStartStop = findViewById(R.id.text_start_stop);
+        btnPauseResume = findViewById(R.id.btn_pause_resume);
+        iconPauseResume = findViewById(R.id.icon_pause_resume);
+        textPauseResume = findViewById(R.id.text_pause_resume);
+        btnClear = findViewById(R.id.btn_clear);
+        progressBar = findViewById(R.id.progress_bar);
+        progressText = findViewById(R.id.progress_text);
+        activeKeyGroup = findViewById(R.id.active_key_group);
+        activeKeyCap = findViewById(R.id.active_key_cap);
+        completionStatsRow = findViewById(R.id.completion_stats_row);
+        statSentVal = findViewById(R.id.stat_sent_val);
+        statSkippedVal = findViewById(R.id.stat_skipped_val);
+        statDurationVal = findViewById(R.id.stat_duration_val);
+
+        btnToggleLog = findViewById(R.id.btn_toggle_log);
+        btnSpeedDial = findViewById(R.id.btn_speed_dial);
+        logCard = findViewById(R.id.log_card);
+        logTickerText = findViewById(R.id.log_ticker_text);
+        logCountText = findViewById(R.id.log_count_text);
+        logChevronIcon = findViewById(R.id.log_chevron_icon);
         logScrollView = findViewById(R.id.log_scroll_view);
         logText = findViewById(R.id.log_text);
-        modeRadioGroup = findViewById(R.id.mode_radio_group);
+        btnCopyLog = findViewById(R.id.btn_copy_log);
+        btnClearLog = findViewById(R.id.btn_clear_log);
+        logFilterAll = findViewById(R.id.log_filter_all);
+        logFilterLink = findViewById(R.id.log_filter_link);
+        logFilterBt = findViewById(R.id.log_filter_bt);
+        logFilterErr = findViewById(R.id.log_filter_err);
 
-        btnStartStop.setEnabled(false);
-        if (btnPauseResume != null) {
-            btnPauseResume.setEnabled(false);
-            btnPauseResume.setVisibility(View.GONE);
-        }
-        typingSection.setAlpha(0.5f);
+        updateStartButtonReadyState();
     }
 
     private void setupListeners() {
-        textInput.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(android.text.Editable s) {
-                charCountText.setText(s.length() + " chars");
-            }
+        brandHeaderBox.setOnLongClickListener(v -> {
+            toggleGraphiteTheme();
+            return true;
         });
 
+        btnOpenGuide.setOnClickListener(v -> showSetupGuideSheet(currentMode));
+        helpWifi.setOnClickListener(v -> showSetupGuideSheet(MODE_WIFI));
+        helpUsb.setOnClickListener(v -> showSetupGuideSheet(MODE_USB));
 
-        updateSpeedLabel(50);
-        speedSlider.addOnChangeListener((slider, value, fromUser) -> {
-            int delay = Math.max(5, (int) value);
-            typingDelayMs = delay;
-            updateSpeedLabel(delay);
+        tabWifi.setOnClickListener(v -> setMode(MODE_WIFI));
+        tabBt.setOnClickListener(v -> setMode(MODE_BLUETOOTH));
+        tabUsb.setOnClickListener(v -> setMode(MODE_USB));
+
+        btnBtConnect.setOnClickListener(v -> handleBtConnect());
+        btnWifiConnect.setOnClickListener(v -> handleWifiConnect());
+        btnUsbConnect.setOnClickListener(v -> handleUsbConnect());
+
+        btnRecoveryDiscoverable.setOnClickListener(v -> {
+            btRecoveryBanner.setVisibility(View.GONE);
+            requestDiscoverable();
+        });
+        btnRecoveryRetry.setOnClickListener(v -> {
+            btRecoveryBanner.setVisibility(View.GONE);
+            handleBtConnect();
         });
 
-        modeRadioGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            if (checkedId == R.id.radio_wifi) {
-                setMode(MODE_WIFI);
-            } else if (checkedId == R.id.radio_bluetooth) {
-                setMode(MODE_BLUETOOTH);
-            } else if (checkedId == R.id.radio_usb) {
-                setMode(MODE_USB);
-            }
+        btnToggleOtherDevices.setOnClickListener(v -> {
+            showAllOtherDevices = !showAllOtherDevices;
+            renderPairedDevicesUI();
         });
-
-        btnConnect.setOnClickListener(v -> handleConnect());
-
-        btnStartStop.setOnClickListener(v -> {
-            if (isTyping) stopTyping(); else startTyping();
-        });
-
-        if (btnPauseResume != null) {
-            btnPauseResume.setOnClickListener(v -> {
-                if (isTyping) {
-                    isPaused = !isPaused;
-                    if (isPaused) {
-                        btnPauseResume.setText("RESUME");
-                        btnPauseResume.setBackgroundResource(R.drawable.bg_gradient_button);
-                        btnPauseResume.setTextColor(android.graphics.Color.parseColor("#1F2328"));
-                        updateStatus("Paused");
-                        appendLog("Paused");
-                    } else {
-                        btnPauseResume.setText("PAUSE");
-                        btnPauseResume.setBackgroundResource(R.drawable.bg_card);
-                        btnPauseResume.setTextColor(android.graphics.Color.parseColor("#1F2328"));
-                        updateStatus("Resumed");
-                        appendLog("Resumed");
-                    }
-                }
-            });
-        }
-
-        if (btnClear != null) {
-            btnClear.setOnClickListener(v -> {
-                textInput.setText("");
-                progressBar.setProgress(0);
-                progressText.setText("Ready");
-            });
-        }
-        
-        if (btnClearLog != null) {
-            btnClearLog.setOnClickListener(v -> {
-                logText.setText("");
-            });
-        }
-        
-        if (btnCopyLog != null) {
-            btnCopyLog.setOnClickListener(v -> {
-                String log = logText.getText().toString();
-                if (!log.isEmpty()) {
-                    android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                    android.content.ClipData clip = android.content.ClipData.newPlainText("HID Logs", log);
-                    clipboard.setPrimaryClip(clip);
-                    android.widget.Toast.makeText(this, "Logs copied to clipboard", android.widget.Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
-
-        if (helpWifi != null) {
-            helpWifi.setOnClickListener(v -> showHelpDialog("WiFi Setup Guide", 
-                    "1. Connect both your phone and laptop to the same WiFi network.\n\n" +
-                    "2. On your laptop, run the provided script: 'python server.py'.\n\n" +
-                    "3. The script will show your laptop's IP Address (e.g., 192.168.1.5).\n\n" +
-                    "4. Enter that IP Address in the field above.\n\n" +
-                    "5. Tap CONNECT. The status will turn green (✅ Connected)."));
-        }
-        
-        if (helpBt != null) {
-            helpBt.setOnClickListener(v -> showHelpDialog("Bluetooth Setup Guide", 
-                    "1. Turn on Bluetooth on both your phone and computer.\n\n" +
-                    "2. Look for new devices in your computer's Bluetooth settings.\n\n" +
-                    "3. If you don't see your phone, tap the MAKE DISCOVERABLE button here.\n\n" +
-                    "4. Select your phone from the computer's Bluetooth list and Pair it.\n\n" +
-                    "5. In this app, select your computer's name from the dropdown list.\n\n" +
-                    "6. Tap CONNECT. Wait for the status to show '🔗 BT Connected'.\n\n" +
-                    "(Note: The app will remember this device and auto-connect next time!)"));
-        }
-        
-        if (helpUsb != null) {
-            helpUsb.setOnClickListener(v -> showHelpDialog("USB Setup Guide", 
-                    "1. Connect your phone to your computer using a USB data cable.\n\n" +
-                    "2. Tap the SETUP USB HID button.\n\n" +
-                    "3. If prompted, grant Superuser (Root) permissions to this app.\n\n" +
-                    "4. The status will update to '✅ USB HID ready!'\n\n" +
-                    "5. Your computer will receive text just like a physical wired keyboard.\n\n" +
-                    "(Note: Requires a Rooted phone with a compatible kernel.)"));
-        }
 
         btnRefreshDevices.setOnClickListener(v -> {
             loadPairedDevices();
-            appendLog("Refreshed device list");
+            appendLog("BT", "Refreshed paired devices (" + pairedDevicesList.size() + ")");
+            showTopToast("Device list refreshed");
         });
 
-        if (btnDiscoverable != null) {
-            btnDiscoverable.setOnClickListener(v -> requestDiscoverable());
+        btnDiscoverable.setOnClickListener(v -> requestDiscoverable());
+
+        // Velocity Instrument & 4-Zone Slider
+        zoneSlider.setOnDelayChangeListener(new ZoneVelocitySliderView.OnDelayChangeListener() {
+            @Override
+            public void onDelayChanged(int delayMs, boolean fromUser) {
+                applyVelocity(delayMs, false, false);
+            }
+
+            @Override
+            public void onDelayCommitted(int delayMs) {
+                savePreferences();
+                appendLog("RATE", "Delay set to " + delayMs + "ms (" + getCadenceName(delayMs) + ")");
+            }
+        });
+
+        btnStepFaster.setOnClickListener(v -> {
+            int next = Math.max(5, typingDelayMs - 5);
+            applyVelocity(next, true, true);
+            savePreferences();
+        });
+        btnStepSlower.setOnClickListener(v -> {
+            int next = Math.min(200, typingDelayMs + 5);
+            applyVelocity(next, true, true);
+            savePreferences();
+        });
+
+        zoneTurbo.setOnClickListener(v -> snapVelocityZone(10));
+        zoneFast.setOnClickListener(v -> snapVelocityZone(35));
+        zoneHuman.setOnClickListener(v -> snapVelocityZone(60));
+        zoneBios.setOnClickListener(v -> snapVelocityZone(140));
+
+        // Payload & Editor
+        textInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                charCountText.setText(s.length() + " chars");
+                updateEtaLabel();
+            }
+        });
+
+        btnPastePayload.setOnClickListener(v -> pasteFromClipboard(false));
+
+        btnExpandPayload.setOnClickListener(v -> {
+            payloadExpanded = !payloadExpanded;
+            payloadHeaderTitle.setText(payloadExpanded ? "Payload editor" : "Payload");
+            expandPayloadLabel.setText(payloadExpanded ? "Compact" : "Expand");
+            snippetsRow.setVisibility(payloadExpanded ? View.VISIBLE : View.GONE);
+            keycapsSection.setVisibility(payloadExpanded ? View.VISIBLE : View.GONE);
+            textInput.setMinLines(payloadExpanded ? 5 : 2);
+            textInput.setMaxLines(payloadExpanded ? 9 : 4);
+        });
+
+        setupSnippetButtons();
+
+        // Signature Molded Hardware Keycaps
+        keyEsc.setOnClickListener(v -> sendInstantHidKey("Esc", (byte) 0x00, (byte) 0x29, "\u001B"));
+        keyTab.setOnClickListener(v -> sendInstantHidKey("Tab", (byte) 0x00, (byte) 0x2B, "\t"));
+        keyEnter.setOnClickListener(v -> sendInstantHidKey("Enter", (byte) 0x00, (byte) 0x28, "\n"));
+        keyCtrlC.setOnClickListener(v -> sendInstantHidKey("Ctrl+C", (byte) 0x01, (byte) 0x06, "\u0003"));
+        keyGui.setOnClickListener(v -> sendInstantHidKey("GUI", (byte) 0x08, (byte) 0x00, ""));
+
+        focus0s.setOnClickListener(v -> setFocusDelaySec(0));
+        focus3s.setOnClickListener(v -> setFocusDelaySec(3));
+        focus5s.setOnClickListener(v -> setFocusDelaySec(5));
+
+        btnCancelCountdown.setOnClickListener(v -> cancelArmedCountdown());
+
+        btnStartStop.setOnClickListener(v -> {
+            if (isCountingDown) {
+                cancelArmedCountdown();
+            } else if (isTyping) {
+                stopTyping();
+            } else {
+                startTypingFlow();
+            }
+        });
+
+        btnPauseResume.setOnClickListener(v -> {
+            if (!isTyping) return;
+            isPaused = !isPaused;
+            if (isPaused) {
+                if (currentMode == MODE_BLUETOOTH && hidManager != null) hidManager.releaseAllKeys();
+                iconPauseResume.setImageResource(R.drawable.ic_u_play);
+                textPauseResume.setText("Resume");
+                setHeaderStatus("Paused", 1);
+                appendLog("HOLD", "Paused mid-stream");
+            } else {
+                iconPauseResume.setImageResource(R.drawable.ic_u_pause);
+                textPauseResume.setText("Pause");
+                setHeaderStatus("Typing", 0);
+                appendLog("START", "Resumed stream");
+            }
+        });
+
+        btnClear.setOnClickListener(v -> {
+            if (isCountingDown) cancelArmedCountdown();
+            if (isTyping) stopTyping();
+            textInput.setText("");
+            progressBar.setProgress(0);
+            progressText.setText("Ready");
+            completionStatsRow.setVisibility(View.GONE);
+            activeKeyGroup.setVisibility(View.GONE);
+        });
+
+        // Event Log & Speed Dial
+        btnToggleLog.setOnClickListener(v -> {
+            logExpanded = !logExpanded;
+            logCard.setVisibility(logExpanded ? View.VISIBLE : View.GONE);
+            logChevronIcon.setImageResource(logExpanded ? R.drawable.ic_u_chevron_down : R.drawable.ic_u_chevron_up);
+            if (logExpanded) {
+                logScrollView.post(() -> logScrollView.fullScroll(View.FOCUS_DOWN));
+            }
+        });
+
+        btnCopyLog.setOnClickListener(v -> {
+            String rendered = buildFilteredLogString();
+            if (!rendered.isEmpty()) {
+                ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cb != null) {
+                    cb.setPrimaryClip(ClipData.newPlainText("HID Event Log", rendered));
+                    showTopToast("Logs copied to clipboard");
+                }
+            }
+        });
+
+        btnClearLog.setOnClickListener(v -> {
+            logEntries.clear();
+            refreshLogViews();
+        });
+
+        logFilterAll.setOnClickListener(v -> setLogFilter("ALL"));
+        logFilterLink.setOnClickListener(v -> setLogFilter("LINK"));
+        logFilterBt.setOnClickListener(v -> setLogFilter("BT"));
+        logFilterErr.setOnClickListener(v -> setLogFilter("ERR"));
+
+        btnSpeedDial.setOnClickListener(v -> showSpeedDialSheet());
+    }
+
+    private void setupSnippetButtons() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        btnSnippet1.setOnClickListener(v -> {
+            textInput.setText(prefs.getString(PREF_SNIPPET_1, DEFAULT_SNIPPET_1));
+            highlightActiveSnippet(1);
+        });
+        btnSnippet2.setOnClickListener(v -> {
+            textInput.setText(prefs.getString(PREF_SNIPPET_2, DEFAULT_SNIPPET_2));
+            highlightActiveSnippet(2);
+        });
+        btnSnippet3.setOnClickListener(v -> {
+            textInput.setText(prefs.getString(PREF_SNIPPET_3, DEFAULT_SNIPPET_3));
+            highlightActiveSnippet(3);
+        });
+
+        View.OnLongClickListener saveCurrentListener = v -> {
+            String body = textInput.getText().toString();
+            if (body.isEmpty()) return true;
+            String key = v.getId() == R.id.btn_snippet_1 ? PREF_SNIPPET_1
+                    : v.getId() == R.id.btn_snippet_2 ? PREF_SNIPPET_2 : PREF_SNIPPET_3;
+            prefs.edit().putString(key, body).apply();
+            showTopToast("Saved current payload to slot");
+            return true;
+        };
+        btnSnippet1.setOnLongClickListener(saveCurrentListener);
+        btnSnippet2.setOnLongClickListener(saveCurrentListener);
+        btnSnippet3.setOnLongClickListener(saveCurrentListener);
+    }
+
+    private void highlightActiveSnippet(int idx) {
+        TextView[] arr = {btnSnippet1, btnSnippet2, btnSnippet3};
+        for (int i = 0; i < arr.length; i++) {
+            boolean act = (i + 1) == idx;
+            arr[i].setBackgroundResource(act ? R.drawable.u_bg_active : R.drawable.u_bg_raised_btn);
+            arr[i].setTextColor(getColorCompat(act ? R.color.g_text_primary : R.color.g_text_secondary));
         }
     }
 
-    private void requestDiscoverable() {
-        BluetoothAdapter btAdapter = BluetoothAdapter.getDefaultAdapter();
-        if (btAdapter == null) return;
+    // ==================== VELOCITY & CADENCE ZONES ====================
 
-        if (!btAdapter.isEnabled()) {
-            appendLog("Please enable Bluetooth first!");
-            return;
+    private void snapVelocityZone(int targetMs) {
+        applyVelocity(targetMs, true, true);
+        savePreferences();
+        appendLog("RATE", "Cadence band switched to " + getCadenceName(targetMs) + " (" + targetMs + "ms)");
+    }
+
+    private void applyVelocity(int delayMs, boolean animateGauge, boolean showSliderPopover) {
+        int clamped = Math.max(5, Math.min(200, Math.round(delayMs / 5f) * 5));
+        typingDelayMs = clamped;
+
+        int cps = Math.max(5, (int) Math.floor(1000.0 / clamped));
+        int wpm = Math.round((cps * 60f) / 5f);
+        String cadence = getCadenceName(clamped);
+
+        speedLabel.setText(clamped + "ms delay · " + cps + " c/s");
+        wpmLabel.setText(wpm + " WPM");
+        msBoxLabel.setText(clamped + "ms");
+        cadenceNameLabel.setText(cadence);
+        updateEtaLabel();
+
+        velocityGauge.setDelayMs(clamped, animateGauge);
+        if (zoneSlider.getDelayMs() != clamped) {
+            zoneSlider.setDelayMs(clamped, showSliderPopover);
         }
 
-        try {
-            Intent discoverableIntent = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
-            discoverableIntent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
-            startActivity(discoverableIntent);
-            appendLog("Requesting Bluetooth discoverability (120s)...");
-        } catch (SecurityException e) {
-            appendLog("Permission denied to make device discoverable");
-        } catch (Exception e) {
-            appendLog("Error: " + e.getMessage());
+        int zoneIdx = clamped <= 20 ? 0 : clamped <= 45 ? 1 : clamped <= 95 ? 2 : 3;
+        LinearLayout[] zones = {zoneTurbo, zoneFast, zoneHuman, zoneBios};
+        View[] dots = {dotZoneTurbo, dotZoneFast, dotZoneHuman, dotZoneBios};
+        TextView[] titles = {titleZoneTurbo, titleZoneFast, titleZoneHuman, titleZoneBios};
+
+        for (int i = 0; i < 4; i++) {
+            boolean active = i == zoneIdx;
+            zones[i].setBackgroundResource(active ? R.drawable.u_bg_active : 0);
+            dots[i].setBackgroundResource(active ? R.drawable.u_dot_warn : R.drawable.u_dot_off);
+            titles[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
         }
     }
 
-    private void setMode(int mode) {
-        currentMode = mode;
-        wifiSection.setVisibility(mode == MODE_WIFI ? View.VISIBLE : View.GONE);
-        btSection.setVisibility(mode == MODE_BLUETOOTH ? View.VISIBLE : View.GONE);
-        usbSection.setVisibility(mode == MODE_USB ? View.VISIBLE : View.GONE);
+    private String getCadenceName(int ms) {
+        if (ms <= 20) return "Turbo";
+        if (ms <= 45) return "Fast";
+        if (ms <= 95) return "Human";
+        return "BIOS";
+    }
 
-        // Update radio button styling
-        updateRadioStyles(mode);
+    private void updateEtaLabel() {
+        int len = textInput != null ? textInput.getText().length() : 0;
+        float sec = (len * typingDelayMs) / 1000f;
+        etaLabel.setText(String.format(Locale.US, "ETA %.1fs", sec));
+    }
 
-        // Disconnect previous
-        btnStartStop.setEnabled(false);
-        if (typingSection != null) typingSection.setAlpha(0.5f);
-        btnConnect.setBackgroundResource(R.drawable.bg_gradient_button);
-        btnConnect.setTextColor(android.graphics.Color.WHITE);
-
-        switch (mode) {
-            case MODE_WIFI:
-                btnConnect.setText("CONNECT");
-                updateStatus("WiFi Mode");
-                updateConnectionStatus("Enter laptop IP and tap Connect");
-                break;
-            case MODE_BLUETOOTH:
-                btnConnect.setText("CONNECT");
-                updateStatus("Bluetooth Mode");
-                updateConnectionStatus("Select a paired device");
-                loadPairedDevices();
-                break;
-            case MODE_USB:
-                btnConnect.setText("SETUP USB HID");
-                updateStatus("USB Mode (root required)");
-                updateConnectionStatus("Connect phone via USB cable first");
-                break;
+    private void setFocusDelaySec(int sec) {
+        focusDelaySec = sec;
+        TextView[] pills = {focus0s, focus3s, focus5s};
+        int[] vals = {0, 3, 5};
+        for (int i = 0; i < 3; i++) {
+            boolean active = vals[i] == sec;
+            pills[i].setBackgroundResource(active ? R.drawable.u_bg_active : 0);
+            pills[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
         }
-
         savePreferences();
     }
 
-    private void showHelpDialog(String title, String message) {
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("OK", null)
-                .show();
-    }
-
-    private void updateRadioStyles(int mode) {
-        RadioButton radioWifi = findViewById(R.id.radio_wifi);
-        RadioButton radioBt = findViewById(R.id.radio_bluetooth);
-        RadioButton radioUsb = findViewById(R.id.radio_usb);
-
-        radioWifi.setBackgroundResource(mode == MODE_WIFI ? R.drawable.bg_tab_selected : R.drawable.bg_tab_unselected);
-        radioWifi.setTextColor(mode == MODE_WIFI ? 0xFF0061A4 : 0xFF656D76);
-
-        radioBt.setBackgroundResource(mode == MODE_BLUETOOTH ? R.drawable.bg_tab_selected : R.drawable.bg_tab_unselected);
-        radioBt.setTextColor(mode == MODE_BLUETOOTH ? 0xFF0061A4 : 0xFF656D76);
-
-        radioUsb.setBackgroundResource(mode == MODE_USB ? R.drawable.bg_tab_selected : R.drawable.bg_tab_unselected);
-        radioUsb.setTextColor(mode == MODE_USB ? 0xFF0061A4 : 0xFF656D76);
-    }
-
-    private void updateSpeedLabel(int delayMs) {
-        if (delayMs <= 5) {
-            speedLabel.setText("⚡ Maximum (~200 chars/sec)");
-        } else {
-            int cps = 1000 / Math.max(5, delayMs);
-            speedLabel.setText("🕐 " + delayMs + "ms delay (~" + cps + " chars/sec)");
-        }
-    }
-
-    // ==================== PREFERENCES ====================
+    // ==================== PREFERENCES & THEME ====================
 
     private void loadPreferences() {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String lastIp = prefs.getString(PREF_LAST_IP, "");
         int lastMode = prefs.getInt(PREF_LAST_MODE, MODE_BLUETOOTH);
+        int savedDelay = prefs.getInt(PREF_DELAY_MS, 45);
+        int savedFocus = prefs.getInt(PREF_FOCUS_SEC, 3);
 
-        if (!lastIp.isEmpty() && ipInput != null) {
+        if (!lastIp.isEmpty()) {
             ipInput.setText(lastIp);
         }
 
-        // Set radio button checked state
-        switch (lastMode) {
-            case MODE_WIFI:
-                ((RadioButton) findViewById(R.id.radio_wifi)).setChecked(true);
-                break;
-            case MODE_USB:
-                ((RadioButton) findViewById(R.id.radio_usb)).setChecked(true);
-                break;
-            default:
-                ((RadioButton) findViewById(R.id.radio_bluetooth)).setChecked(true);
-                break;
-        }
-        // CRITICAL: Always call setMode() directly, because if the radio button
-        // was already checked (e.g. BT checked in XML + saved pref is BT),
-        // the RadioGroup listener does NOT fire, leaving currentMode wrong.
+        applyVelocity(savedDelay, false, false);
+        setFocusDelaySec(savedFocus);
+        renderRecentWifiHosts();
         setMode(lastMode);
     }
 
     private void savePreferences() {
-        SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
-        editor.putString(PREF_LAST_IP, ipInput.getText().toString().trim());
-        editor.putInt(PREF_LAST_MODE, currentMode);
-        editor.apply();
+        SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+        if (ipInput != null) ed.putString(PREF_LAST_IP, ipInput.getText().toString().trim());
+        ed.putInt(PREF_LAST_MODE, currentMode);
+        ed.putInt(PREF_DELAY_MS, typingDelayMs);
+        ed.putInt(PREF_FOCUS_SEC, focusDelaySec);
+        ed.apply();
+    }
+
+    private void toggleGraphiteTheme() {
+        int current = AppCompatDelegate.getDefaultNightMode();
+        int next = (current == AppCompatDelegate.MODE_NIGHT_NO)
+                ? AppCompatDelegate.MODE_NIGHT_YES
+                : AppCompatDelegate.MODE_NIGHT_NO;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_NIGHT_MODE, next).apply();
+        AppCompatDelegate.setDefaultNightMode(next);
+    }
+
+    // ==================== MODE & CONNECTION ====================
+
+    private void setMode(int mode) {
+        if (isCountingDown) cancelArmedCountdown();
+        if (isTyping) stopTyping();
+
+        currentMode = mode;
+        wifiSection.setVisibility(mode == MODE_WIFI ? View.VISIBLE : View.GONE);
+        btSection.setVisibility(mode == MODE_BLUETOOTH ? View.VISIBLE : View.GONE);
+        usbSection.setVisibility(mode == MODE_USB ? View.VISIBLE : View.GONE);
+
+        LinearLayout[] tabs = {tabWifi, tabBt, tabUsb};
+        TextView[] labels = {textTabWifi, textTabBt, textTabUsb};
+        for (int i = 0; i < 3; i++) {
+            boolean active = i == mode;
+            tabs[i].setBackgroundResource(active ? R.drawable.u_bg_active : 0);
+            labels[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
+        }
+
+        syncConnectionStatusForCurrentMode();
+        savePreferences();
+    }
+
+    private void syncConnectionStatusForCurrentMode() {
+        if (currentMode == MODE_WIFI) {
+            boolean conn = networkManager != null && networkManager.isConnected();
+            if (conn) {
+                String host = networkManager.getConnectedHost();
+                setHeaderStatus(host, 0);
+                connectionStatus.setText("WiFi socket connected");
+                wifiStateBadge.setText("Active");
+                wifiStateBadge.setTextColor(getColorCompat(R.color.g_pos));
+                btnWifiConnect.setText("Disconnect WiFi");
+                btnWifiConnect.setBackgroundResource(R.drawable.u_btn_danger);
+                btnWifiConnect.setTextColor(getColorCompat(R.color.g_btn_danger_text));
+            } else {
+                setHeaderStatus("WiFi standby", 1);
+                connectionStatus.setText("Enter laptop IP on port 7654");
+                wifiStateBadge.setText(":7654");
+                wifiStateBadge.setTextColor(getColorCompat(R.color.g_text_muted));
+                btnWifiConnect.setText("Connect WiFi");
+                btnWifiConnect.setBackgroundResource(R.drawable.u_btn_primary);
+                btnWifiConnect.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+            }
+        } else if (currentMode == MODE_BLUETOOTH) {
+            loadPairedDevices();
+            boolean conn = hidManager != null && hidManager.isConnected();
+            if (conn && hidManager.getConnectedDevice() != null) {
+                String name = hidManager.getDeviceName(hidManager.getConnectedDevice());
+                setHeaderStatus(name, 0);
+                connectionStatus.setText("Bluetooth HID active");
+            } else {
+                setHeaderStatus(pairedDevicesList.isEmpty() ? "No paired host" : "Standby", 1);
+                connectionStatus.setText("Keystroke bridge");
+            }
+        } else {
+            boolean ready = usbManager != null && usbManager.isSetup();
+            if (ready) {
+                setHeaderStatus("USB HID ready", 0);
+                connectionStatus.setText("ConfigFS /dev/hidg0 active");
+                usbRootStatus.setText("Root granted");
+                usbRootStatus.setTextColor(getColorCompat(R.color.g_pos));
+                btnUsbConnect.setText("Disable USB gadget");
+                btnUsbConnect.setBackgroundResource(R.drawable.u_btn_danger);
+                btnUsbConnect.setTextColor(getColorCompat(R.color.g_btn_danger_text));
+            } else {
+                setHeaderStatus("USB standby", 1);
+                connectionStatus.setText("Connect USB data cable");
+                usbRootStatus.setText("Standby");
+                usbRootStatus.setTextColor(getColorCompat(R.color.g_text_muted));
+                btnUsbConnect.setText("Setup USB HID");
+                btnUsbConnect.setBackgroundResource(R.drawable.u_btn_primary);
+                btnUsbConnect.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+            }
+        }
+        updateStartButtonReadyState();
+    }
+
+    private boolean isCurrentModeConnected() {
+        if (currentMode == MODE_WIFI) return networkManager != null && networkManager.isConnected();
+        if (currentMode == MODE_BLUETOOTH) return hidManager != null && hidManager.isConnected();
+        return usbManager != null && usbManager.isSetup();
+    }
+
+    private void updateStartButtonReadyState() {
+        if (isTyping || isCountingDown) return;
+        boolean ready = isCurrentModeConnected();
+        btnStartStop.setBackgroundResource(ready ? R.drawable.u_btn_primary : R.drawable.u_bg_raised_btn);
+        int txtCol = getColorCompat(ready ? R.color.g_btn_primary_text : R.color.g_text_muted);
+        textStartStop.setTextColor(txtCol);
+        iconStartStop.setImageResource(R.drawable.ic_u_play);
+        iconStartStop.setColorFilter(txtCol);
+        textStartStop.setText("Start typing");
+    }
+
+    // --- WiFi Connection ---
+    private void handleWifiConnect() {
+        if (networkManager == null) networkManager = new NetworkManager();
+
+        if (networkManager.isConnected()) {
+            networkManager.disconnect();
+            appendLog("LINK", "WiFi disconnected by user");
+            syncConnectionStatusForCurrentMode();
+            return;
+        }
+
+        String ip = ipInput.getText().toString().trim();
+        if (ip.isEmpty()) {
+            setHeaderStatus("Enter laptop IP", 1);
+            showTopToast("Enter host laptop IP address");
+            return;
+        }
+
+        savePreferences();
+        setHeaderStatus("Connecting", 1);
+        appendLog("LINK", "Connecting to " + ip + ":7654");
+
+        networkManager.setCallback(new NetworkManager.NetworkCallback() {
+            @Override
+            public void onConnected(String host) {
+                rememberRecentWifiIp(host);
+                renderRecentWifiHosts();
+                syncConnectionStatusForCurrentMode();
+                appendLog("LINK", "Connected to " + host + ":7654");
+                showTopToast("Connected to " + host);
+                vibrate();
+            }
+
+            @Override
+            public void onDisconnected() {
+                if (isTyping) stopTyping();
+                syncConnectionStatusForCurrentMode();
+                appendLog("LINK", "WiFi socket closed");
+            }
+
+            @Override
+            public void onError(String error) {
+                setHeaderStatus("Connection failed", 2);
+                String firstLine = error.contains("\n") ? error.substring(0, error.indexOf('\n')) : error;
+                connectionStatus.setText(firstLine);
+                appendLog("ERR", firstLine);
+                updateStartButtonReadyState();
+            }
+
+            @Override
+            public void onStatus(String status) {
+                appendLog("LINK", status);
+            }
+        });
+
+        networkManager.connect(ip);
+    }
+
+    private void rememberRecentWifiIp(String ip) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String raw = prefs.getString(PREF_RECENT_IPS, "");
+        List<String> list = new ArrayList<>();
+        list.add(ip);
+        if (!raw.isEmpty()) {
+            for (String item : raw.split(",")) {
+                String trimmed = item.trim();
+                if (!trimmed.isEmpty() && !list.contains(trimmed) && list.size() < 3) {
+                    list.add(trimmed);
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append(list.get(i));
+        }
+        prefs.edit().putString(PREF_RECENT_IPS, sb.toString()).putString(PREF_LAST_IP, ip).apply();
+    }
+
+    private void renderRecentWifiHosts() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String raw = prefs.getString(PREF_RECENT_IPS, "");
+        List<String> ips = new ArrayList<>();
+        if (!raw.isEmpty()) {
+            for (String s : raw.split(",")) {
+                if (!s.trim().isEmpty()) ips.add(s.trim());
+            }
+        }
+        if (ips.isEmpty()) {
+            wifiRecentSection.setVisibility(View.GONE);
+            return;
+        }
+        wifiRecentSection.setVisibility(View.VISIBLE);
+        wifiRecentRow.removeAllViews();
+
+        String activeIp = (networkManager != null && networkManager.isConnected())
+                ? networkManager.getConnectedHost() : "";
+
+        for (int i = 0; i < ips.size(); i++) {
+            final String ip = ips.get(i);
+            TextView chip = new TextView(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+            if (i < ips.size() - 1) lp.setMarginEnd(dp(8));
+            chip.setLayoutParams(lp);
+            chip.setGravity(Gravity.CENTER);
+            chip.setTypeface(android.graphics.Typeface.MONOSPACE);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+
+            String[] parts = ip.split("\\.");
+            String shortLabel = parts.length == 4 ? "." + parts[2] + "." + parts[3] : ip;
+            chip.setText(shortLabel);
+
+            boolean isCurrent = ip.equals(activeIp);
+            chip.setBackgroundResource(isCurrent ? R.drawable.u_bg_active : R.drawable.u_bg_raised_btn);
+            chip.setTextColor(getColorCompat(isCurrent ? R.color.g_text_primary : R.color.g_text_secondary));
+            chip.setOnClickListener(v -> {
+                ipInput.setText(ip);
+                if (networkManager != null && networkManager.isConnected()) {
+                    networkManager.disconnect();
+                }
+                handleWifiConnect();
+            });
+            wifiRecentRow.addView(chip);
+        }
+    }
+
+    // --- Bluetooth Connection & Multi-Device Hub ---
+    private void handleBtConnect() {
+        if (hidManager != null && hidManager.isConnected()) {
+            hidManager.disconnect();
+            appendLog("BT", "Disconnected by user");
+            renderPairedDevicesUI();
+            updateStartButtonReadyState();
+            return;
+        }
+
+        if (hidManager == null || !hidManager.isRegistered()) {
+            setHeaderStatus("BT initializing", 1);
+            appendLog("ERR", "Bluetooth HID profile not registered yet");
+            return;
+        }
+
+        if (pairedDevicesList.isEmpty() || selectedBtIndex < 0 || selectedBtIndex >= pairedDevicesList.size()) {
+            setHeaderStatus("No host selected", 1);
+            requestDiscoverable();
+            return;
+        }
+
+        BluetoothDevice target = pairedDevicesList.get(selectedBtIndex);
+        connectSpecificBtDevice(target);
+    }
+
+    private void connectSpecificBtDevice(BluetoothDevice device) {
+        if (hidManager == null || !hidManager.isRegistered()) {
+            showTopToast("Bluetooth HID profile initializing");
+            return;
+        }
+        btRecoveryBanner.setVisibility(View.GONE);
+        String name = hidManager.getDeviceName(device);
+        setHeaderStatus("Connecting", 1);
+        appendLog("BT", "Connecting to " + name);
+
+        boolean initiated = hidManager.connectToDevice(device);
+        if (!initiated) {
+            setHeaderStatus("Link rejected", 2);
+            btRecoveryBanner.setVisibility(View.VISIBLE);
+            appendLog("ERR", "Host rejected incoming L2CAP connection");
+        }
+    }
+
+    private void requestDiscoverable() {
+        BluetoothAdapter btAdapter = BluetoothAdapter.getDefaultAdapter();
+        if (btAdapter == null || !btAdapter.isEnabled()) {
+            appendLog("ERR", "Enable Bluetooth in system settings first");
+            showTopToast("Enable Bluetooth first");
+            return;
+        }
+        try {
+            Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+            intent.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+            startActivity(intent);
+            appendLog("BT", "Requested Bluetooth discoverability (120s)");
+            discoverableLeftSec = 120;
+            mainHandler.removeCallbacks(discoverableTickRunnable);
+            mainHandler.post(discoverableTickRunnable);
+        } catch (SecurityException e) {
+            appendLog("ERR", "Bluetooth advertise permission denied");
+        } catch (Exception e) {
+            appendLog("ERR", "Discoverable error: " + e.getMessage());
+        }
+    }
+
+    // --- USB Connection ---
+    private void handleUsbConnect() {
+        if (usbManager == null) usbManager = new UsbHidManager();
+
+        if (usbManager.isSetup()) {
+            usbManager.cleanup();
+            usbManager = new UsbHidManager();
+            appendLog("LINK", "USB gadget disabled by user");
+            syncConnectionStatusForCurrentMode();
+            return;
+        }
+
+        setHeaderStatus("Checking root", 1);
+        usbRootStatus.setText("Checking su");
+        usbManager.setCallback(new UsbHidManager.UsbCallback() {
+            @Override
+            public void onUsbReady() {
+                syncConnectionStatusForCurrentMode();
+                appendLog("OK", "USB HID active on /dev/hidg0");
+                showTopToast("USB HID ready");
+                vibrate();
+            }
+
+            @Override
+            public void onUsbError(String error) {
+                setHeaderStatus("USB failed", 2);
+                usbRootStatus.setText("Root required");
+                usbRootStatus.setTextColor(getColorCompat(R.color.g_neg));
+                String summary = error.contains("\n") ? error.substring(0, error.indexOf('\n')) : error;
+                appendLog("ERR", summary);
+                updateStartButtonReadyState();
+            }
+
+            @Override
+            public void onUsbStatusChanged(String status) {
+                appendLog("LINK", status);
+            }
+        });
+        usbManager.setupUsbGadget();
+    }
+
+    // ==================== BLUETOOTH PROFILE & HOST ROWS ====================
+
+    private void initBluetooth() {
+        hidManager = new BluetoothHidManager(this);
+        if (!hidManager.isBluetoothAvailable() || !hidManager.isBluetoothEnabled()) {
+            appendLog("BT", "Bluetooth adapter disabled or unavailable");
+            renderPairedDevicesUI();
+            return;
+        }
+
+        hidManager.setCallback(new BluetoothHidManager.ConnectionCallback() {
+            @Override
+            public void onAppRegistered() {
+                appendLog("OK", "Registered boot keyboard descriptor with QoS");
+                loadPairedDevices();
+                if (currentMode == MODE_BLUETOOTH && !pairedDevicesList.isEmpty()) {
+                    SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                    String lastMac = prefs.getString(PREF_LAST_BT_MAC, null);
+                    if (lastMac != null) {
+                        for (int i = 0; i < pairedDevicesList.size(); i++) {
+                            if (pairedDevicesList.get(i).getAddress().equals(lastMac)) {
+                                selectedBtIndex = i;
+                                renderPairedDevicesUI();
+                                appendLog("BT", "Auto-connecting to " + getSafeDeviceName(pairedDevicesList.get(i)));
+                                hidManager.connectToDevice(pairedDevicesList.get(i));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            @Override
+            public void onAppRegistrationFailed(String reason) {
+                appendLog("ERR", "BT HID registration failed: " + reason);
+                if (currentMode == MODE_BLUETOOTH) setHeaderStatus("BT unavailable", 2);
+            }
+
+            @Override
+            public void onDeviceConnected(BluetoothDevice device) {
+                btRecoveryBanner.setVisibility(View.GONE);
+                for (int i = 0; i < pairedDevicesList.size(); i++) {
+                    if (pairedDevicesList.get(i).getAddress().equals(device.getAddress())) {
+                        selectedBtIndex = i;
+                        break;
+                    }
+                }
+                String name = getSafeDeviceName(device);
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString(PREF_LAST_BT_MAC, device.getAddress()).apply();
+
+                appendLog("LINK", "Connected to " + name);
+                if (currentMode == MODE_BLUETOOTH) {
+                    setHeaderStatus(name, 0);
+                    connectionStatus.setText("Bluetooth HID active");
+                }
+                renderPairedDevicesUI();
+                updateStartButtonReadyState();
+                showTopToast("Connected to " + name);
+                vibrate();
+            }
+
+            @Override
+            public void onDeviceDisconnected(BluetoothDevice device) {
+                if (isTyping && currentMode == MODE_BLUETOOTH) stopTyping();
+                appendLog("BT", "Disconnected from " + getSafeDeviceName(device));
+                if (currentMode == MODE_BLUETOOTH) {
+                    setHeaderStatus("Standby", 1);
+                    connectionStatus.setText("Keystroke bridge");
+                }
+                renderPairedDevicesUI();
+                updateStartButtonReadyState();
+            }
+
+            @Override
+            public void onDeviceConnecting(BluetoothDevice device) {
+                if (currentMode == MODE_BLUETOOTH) setHeaderStatus("Connecting", 1);
+                renderPairedDevicesUI();
+            }
+
+            @Override
+            public void onProfileReady() {
+                appendLog("BT", "HID Device profile proxy connected");
+            }
+
+            @Override
+            public void onProfileDisconnected() {
+                appendLog("ERR", "HID Device profile proxy lost");
+                renderPairedDevicesUI();
+            }
+
+            @Override
+            public void onLog(String message) {
+                appendLog("BT", message);
+            }
+        });
+
+        hidManager.init();
+    }
+
+    private void loadPairedDevices() {
+        pairedDevicesList.clear();
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter != null && adapter.isEnabled()) {
+            try {
+                Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+                if (bonded != null) {
+                    pairedDevicesList.addAll(bonded);
+                }
+            } catch (SecurityException e) {
+                appendLog("ERR", "Bluetooth permission denied");
+            }
+        }
+        if (selectedBtIndex >= pairedDevicesList.size()) {
+            selectedBtIndex = 0;
+        }
+        renderPairedDevicesUI();
+    }
+
+    private void renderPairedDevicesUI() {
+        if (pairedDevicesList.isEmpty()) {
+            activeHostRow.setBackgroundResource(R.drawable.u_bg_raised);
+            activeHostIcon.setImageResource(R.drawable.ic_u_bt);
+            activeHostName.setText("No paired devices");
+            activeHostSub.setText("Tap Pair new below to make phone discoverable");
+            btnBtConnect.setText("Pair");
+            btnBtConnect.setBackgroundResource(R.drawable.u_btn_primary_sm);
+            btnBtConnect.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+            otherDevicesHeader.setVisibility(View.GONE);
+            otherDevicesQuickRow.setVisibility(View.GONE);
+            otherDevicesFullList.setVisibility(View.GONE);
+            return;
+        }
+
+        BluetoothDevice activeDev = pairedDevicesList.get(selectedBtIndex);
+        boolean isConn = hidManager != null && hidManager.isConnected()
+                && hidManager.getConnectedDevice() != null
+                && hidManager.getConnectedDevice().getAddress().equals(activeDev.getAddress());
+
+        int iconRes = getDeviceIconRes(activeDev);
+        String kind = getDeviceKindLabel(activeDev);
+        String savedMac = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_LAST_BT_MAC, "");
+        boolean isAuto = activeDev.getAddress().equals(savedMac);
+
+        activeHostRow.setBackgroundResource(isConn ? R.drawable.u_bg_active_row : R.drawable.u_bg_raised);
+        activeHostIcon.setImageResource(iconRes);
+        activeHostName.setText(getSafeDeviceName(activeDev));
+        activeHostSub.setText(kind + " · " + (isConn ? "Active" : (isAuto ? "Auto-link" : "Standby")));
+
+        if (isConn) {
+            btnBtConnect.setText("Disconnect");
+            btnBtConnect.setBackgroundResource(R.drawable.u_btn_danger_sm);
+            btnBtConnect.setTextColor(getColorCompat(R.color.g_btn_danger_text));
+        } else {
+            btnBtConnect.setText("Connect");
+            btnBtConnect.setBackgroundResource(R.drawable.u_btn_primary_sm);
+            btnBtConnect.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+        }
+
+        int otherCount = pairedDevicesList.size() - 1;
+        if (otherCount <= 0) {
+            otherDevicesHeader.setVisibility(View.GONE);
+            otherDevicesQuickRow.setVisibility(View.GONE);
+            otherDevicesFullList.setVisibility(View.GONE);
+            return;
+        }
+
+        otherDevicesHeader.setVisibility(View.VISIBLE);
+        otherDevicesLabel.setText("Other paired devices (" + otherCount + ")");
+        otherDevicesToggleText.setText(showAllOtherDevices ? "Collapse" : "Show all");
+        otherDevicesChevron.setImageResource(showAllOtherDevices
+                ? R.drawable.ic_u_chevron_up : R.drawable.ic_u_chevron_down);
+
+        LayoutInflater inflater = LayoutInflater.from(this);
+        otherDevicesQuickRow.removeAllViews();
+        otherDevicesFullList.removeAllViews();
+
+        if (showAllOtherDevices) {
+            otherDevicesQuickRow.setVisibility(View.GONE);
+            otherDevicesFullList.setVisibility(View.VISIBLE);
+
+            for (int i = 0; i < pairedDevicesList.size(); i++) {
+                if (i == selectedBtIndex) continue;
+                final int idx = i;
+                final BluetoothDevice d = pairedDevicesList.get(i);
+                View row = inflater.inflate(R.layout.item_paired_host_row, otherDevicesFullList, false);
+                ImageView icon = row.findViewById(R.id.row_host_icon);
+                TextView name = row.findViewById(R.id.row_host_name);
+                TextView meta = row.findViewById(R.id.row_host_meta);
+                TextView action = row.findViewById(R.id.row_host_action);
+
+                icon.setImageResource(getDeviceIconRes(d));
+                name.setText(getSafeDeviceName(d));
+                String shortMac = d.getAddress().length() >= 8 ? d.getAddress().substring(0, 8) : d.getAddress();
+                meta.setText(getDeviceKindLabel(d) + " · " + shortMac);
+
+                boolean hidCapable = isHidCapableDevice(d);
+                if (hidCapable) {
+                    action.setText("Connect");
+                    action.setBackgroundResource(R.drawable.u_btn_primary_sm);
+                    action.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+                    row.setOnClickListener(v -> {
+                        selectedBtIndex = idx;
+                        showAllOtherDevices = false;
+                        renderPairedDevicesUI();
+                        connectSpecificBtDevice(d);
+                    });
+                } else {
+                    action.setText("No HID");
+                    action.setBackgroundResource(0);
+                    action.setTextColor(getColorCompat(R.color.g_text_muted));
+                    row.setOnClickListener(v -> showTopToast("Audio and wearable profiles do not accept HID input"));
+                }
+                otherDevicesFullList.addView(row);
+            }
+        } else {
+            otherDevicesFullList.setVisibility(View.GONE);
+            otherDevicesQuickRow.setVisibility(View.VISIBLE);
+
+            int added = 0;
+            for (int i = 0; i < pairedDevicesList.size() && added < 2; i++) {
+                if (i == selectedBtIndex) continue;
+                final int idx = i;
+                final BluetoothDevice d = pairedDevicesList.get(i);
+                View tile = inflater.inflate(R.layout.item_quick_host_tile, otherDevicesQuickRow, false);
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tile.getLayoutParams();
+                if (added == 0 && otherCount > 1) {
+                    lp.setMarginEnd(dp(8));
+                }
+                tile.setLayoutParams(lp);
+
+                ImageView icon = tile.findViewById(R.id.tile_host_icon);
+                TextView name = tile.findViewById(R.id.tile_host_name);
+                icon.setImageResource(getDeviceIconRes(d));
+                name.setText(getSafeDeviceName(d));
+
+                tile.setOnClickListener(v -> {
+                    if (!isHidCapableDevice(d)) {
+                        showTopToast("Audio and wearable profiles do not accept HID input");
+                        return;
+                    }
+                    selectedBtIndex = idx;
+                    renderPairedDevicesUI();
+                    connectSpecificBtDevice(d);
+                });
+                otherDevicesQuickRow.addView(tile);
+                added++;
+            }
+        }
+    }
+
+    private String getSafeDeviceName(BluetoothDevice device) {
+        if (device == null) return "Unknown";
+        try {
+            String n = device.getName();
+            return (n != null && !n.isEmpty()) ? n : device.getAddress();
+        } catch (SecurityException e) {
+            return device.getAddress();
+        }
+    }
+
+    private int getDeviceIconRes(BluetoothDevice device) {
+        try {
+            BluetoothClass bc = device.getBluetoothClass();
+            if (bc != null) {
+                switch (bc.getMajorDeviceClass()) {
+                    case BluetoothClass.Device.Major.COMPUTER: return R.drawable.ic_u_laptop;
+                    case BluetoothClass.Device.Major.PHONE: return R.drawable.ic_u_phone;
+                    case BluetoothClass.Device.Major.AUDIO_VIDEO: return R.drawable.ic_u_headset;
+                    case BluetoothClass.Device.Major.WEARABLE: return R.drawable.ic_u_watch;
+                    default: return R.drawable.ic_u_bt;
+                }
+            }
+        } catch (SecurityException ignored) {}
+        return R.drawable.ic_u_laptop;
+    }
+
+    private String getDeviceKindLabel(BluetoothDevice device) {
+        try {
+            BluetoothClass bc = device.getBluetoothClass();
+            if (bc != null) {
+                switch (bc.getMajorDeviceClass()) {
+                    case BluetoothClass.Device.Major.COMPUTER: return "Computer";
+                    case BluetoothClass.Device.Major.PHONE: return "Phone";
+                    case BluetoothClass.Device.Major.AUDIO_VIDEO: return "Audio";
+                    case BluetoothClass.Device.Major.WEARABLE: return "Wearable";
+                    case BluetoothClass.Device.Major.PERIPHERAL: return "Peripheral";
+                    default: return "Host";
+                }
+            }
+        } catch (SecurityException ignored) {}
+        return "Host";
+    }
+
+    private boolean isHidCapableDevice(BluetoothDevice device) {
+        try {
+            BluetoothClass bc = device.getBluetoothClass();
+            if (bc != null) {
+                int major = bc.getMajorDeviceClass();
+                return major != BluetoothClass.Device.Major.AUDIO_VIDEO
+                        && major != BluetoothClass.Device.Major.WEARABLE;
+            }
+        } catch (SecurityException ignored) {}
+        return true;
+    }
+
+    // ==================== TYPING, FOCUS COUNTDOWN & INSTANT KEYCAPS ====================
+
+    private void pasteFromClipboard(boolean autoStartAfterPaste) {
+        if (isTyping || isCountingDown) return;
+        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cb == null || !cb.hasPrimaryClip() || cb.getPrimaryClip() == null
+                || cb.getPrimaryClip().getItemCount() == 0) {
+            showTopToast("Clipboard is empty");
+            return;
+        }
+        CharSequence pasted = cb.getPrimaryClip().getItemAt(0).coerceToText(this);
+        if (pasted == null || pasted.length() == 0) {
+            showTopToast("Clipboard has no text");
+            return;
+        }
+        textInput.setText(pasted.toString());
+        textInput.setSelection(textInput.getText().length());
+        showTopToast("Pasted " + pasted.length() + " chars");
+        if (autoStartAfterPaste && isCurrentModeConnected()) {
+            startTypingFlow();
+        }
+    }
+
+    private void sendInstantHidKey(String keyLabel, byte modifier, byte keyCode, String wifiFallback) {
+        if (!isCurrentModeConnected()) {
+            showTopToast("Connect a host device first");
+            return;
+        }
+        new Thread(() -> {
+            boolean ok = false;
+            if (currentMode == MODE_BLUETOOTH && hidManager != null) {
+                ok = hidManager.sendRawHidKey(modifier, keyCode);
+            } else if (currentMode == MODE_USB && usbManager != null) {
+                ok = usbManager.sendRawHidKey(modifier, keyCode);
+            } else if (currentMode == MODE_WIFI && networkManager != null && !wifiFallback.isEmpty()) {
+                ok = networkManager.sendKey(wifiFallback.charAt(0));
+            }
+            final boolean sentOk = ok;
+            mainHandler.post(() -> {
+                if (sentOk) {
+                    appendLog("OK", "Sent keystroke " + keyLabel);
+                    showTopToast("Sent " + keyLabel);
+                    vibrate();
+                } else {
+                    appendLog("ERR", "Keystroke " + keyLabel + " not supported on active transport");
+                }
+            });
+        }).start();
+    }
+
+    private void startTypingFlow() {
+        String text = textInput.getText().toString();
+        if (text.isEmpty()) {
+            setHeaderStatus("Empty payload", 1);
+            showTopToast("Paste or enter payload text first");
+            return;
+        }
+        if (!isCurrentModeConnected()) {
+            setHeaderStatus("Standby", 1);
+            showTopToast("Connect a host device above first");
+            return;
+        }
+
+        completionStatsRow.setVisibility(View.GONE);
+
+        if (focusDelaySec > 0) {
+            isCountingDown = true;
+            countdownRemaining = focusDelaySec;
+            textInput.setEnabled(false);
+            countdownCard.setVisibility(View.VISIBLE);
+            countdownTimerText.setText(countdownRemaining + "s");
+            countdownSubtitle.setText("Click the target input field on your host. Transmission of "
+                    + text.length() + " characters begins when the timer reaches zero.");
+
+            btnStartStop.setBackgroundResource(R.drawable.u_btn_danger);
+            int dangerText = getColorCompat(R.color.g_btn_danger_text);
+            textStartStop.setTextColor(dangerText);
+            iconStartStop.setImageResource(R.drawable.ic_u_stop);
+            iconStartStop.setColorFilter(dangerText);
+            textStartStop.setText("Focus host (" + countdownRemaining + "s)");
+
+            setHeaderStatus("Starting in " + countdownRemaining + "s", 1);
+            appendLog("WAIT", "Focus countdown " + countdownRemaining + "s armed");
+            mainHandler.removeCallbacks(countdownTickRunnable);
+            mainHandler.postDelayed(countdownTickRunnable, 1000);
+        } else {
+            beginKeystrokeThread();
+        }
+    }
+
+    private void cancelArmedCountdown() {
+        isCountingDown = false;
+        mainHandler.removeCallbacks(countdownTickRunnable);
+        countdownCard.setVisibility(View.GONE);
+        textInput.setEnabled(true);
+        appendLog("WAIT", "Countdown cancelled");
+        syncConnectionStatusForCurrentMode();
+    }
+
+    private void beginKeystrokeThread() {
+        final String text = textInput.getText().toString();
+        if (text.isEmpty() || !isCurrentModeConnected()) {
+            textInput.setEnabled(true);
+            updateStartButtonReadyState();
+            return;
+        }
+
+        isTyping = true;
+        isPaused = false;
+        textInput.setEnabled(false);
+        textInput.setVisibility(View.GONE);
+        liveStreamView.setVisibility(View.VISIBLE);
+        liveStreamView.setText(text);
+
+        btnStartStop.setBackgroundResource(R.drawable.u_btn_danger);
+        int dangerCol = getColorCompat(R.color.g_btn_danger_text);
+        textStartStop.setTextColor(dangerCol);
+        iconStartStop.setImageResource(R.drawable.ic_u_stop);
+        iconStartStop.setColorFilter(dangerCol);
+        textStartStop.setText("Stop (0%)");
+
+        btnPauseResume.setVisibility(View.VISIBLE);
+        iconPauseResume.setImageResource(R.drawable.ic_u_pause);
+        textPauseResume.setText("Pause");
+        activeKeyGroup.setVisibility(View.VISIBLE);
+
+        progressBar.setMax(text.length());
+        progressBar.setProgress(0);
+
+        String modeLabel = currentMode == MODE_WIFI ? "WiFi" : currentMode == MODE_BLUETOOTH ? "BT" : "USB";
+        setHeaderStatus("Typing via " + modeLabel, 0);
+        appendLog("START", "Sending " + text.length() + " chars via " + modeLabel);
+        vibrate();
+
+        if (currentMode == MODE_WIFI && networkManager != null) {
+            networkManager.notifyStart();
+        }
+
+        final long startRealtimeMs = SystemClock.elapsedRealtime();
+
+        typingThread = new Thread(() -> {
+            int total = text.length();
+            int sent = 0;
+            int skipped = 0;
+
+            UsbHidManager.BatchSender batchSender = null;
+            if (currentMode == MODE_USB && usbManager != null) {
+                batchSender = usbManager.createBatchSender();
+                if (!batchSender.open()) {
+                    mainHandler.post(() -> {
+                        appendLog("ERR", "USB root batch shell failed");
+                        stopTyping();
+                    });
+                    return;
+                }
+            }
+
+            try {
+                for (int i = 0; i < total && isTyping; i++) {
+                    while (isPaused && isTyping) {
+                        try { Thread.sleep(80); } catch (InterruptedException e) { break; }
+                    }
+                    if (!isTyping) break;
+
+                    char c = text.charAt(i);
+                    boolean ok = false;
+                    if (currentMode == MODE_WIFI && networkManager != null) {
+                        ok = networkManager.sendKey(c);
+                    } else if (currentMode == MODE_BLUETOOTH && hidManager != null) {
+                        ok = hidManager.sendKey(c);
+                    } else if (currentMode == MODE_USB && batchSender != null) {
+                        ok = batchSender.sendKey(c);
+                    }
+
+                    if (ok) sent++; else skipped++;
+
+                    final int index = i;
+                    final int prog = i + 1;
+                    final int fSent = sent;
+                    final int fSkip = skipped;
+                    final char currentChar = c;
+
+                    mainHandler.post(() -> {
+                        if (!isTyping) return;
+                        progressBar.setProgress(prog);
+                        int pct = Math.round((prog * 100f) / total);
+                        textStartStop.setText("Stop (" + pct + "%)");
+                        progressText.setText(prog + " / " + total + " · " + fSkip + " skipped");
+                        activeKeyCap.setText(formatKeycapToken(currentChar));
+                        renderLiveCursorSpan(text, index);
+                    });
+
+                    try { Thread.sleep(typingDelayMs); } catch (InterruptedException e) { break; }
+                }
+            } finally {
+                if (batchSender != null) batchSender.close();
+                if (currentMode == MODE_BLUETOOTH && hidManager != null) hidManager.releaseAllKeys();
+                if (currentMode == MODE_WIFI && networkManager != null) networkManager.notifyStop();
+            }
+
+            final int finalSent = sent;
+            final int finalSkipped = skipped;
+            final boolean finishedNaturally = isTyping;
+            final float elapsedSec = (SystemClock.elapsedRealtime() - startRealtimeMs) / 1000f;
+
+            mainHandler.post(() -> {
+                isTyping = false;
+                isPaused = false;
+                liveStreamView.setVisibility(View.GONE);
+                textInput.setVisibility(View.VISIBLE);
+                textInput.setEnabled(true);
+                btnPauseResume.setVisibility(View.GONE);
+                activeKeyGroup.setVisibility(View.GONE);
+
+                syncConnectionStatusForCurrentMode();
+
+                if (finishedNaturally) {
+                    progressText.setText("Sent " + finalSent + ", skipped " + finalSkipped);
+                    statSentVal.setText(String.valueOf(finalSent));
+                    statSkippedVal.setText(String.valueOf(finalSkipped));
+                    statDurationVal.setText(String.format(Locale.US, "%.1fs", elapsedSec));
+                    completionStatsRow.setVisibility(View.VISIBLE);
+                    appendLog("OK", "Sent " + finalSent + ", skipped " + finalSkipped);
+                    showTopToast("Sent " + finalSent + " characters");
+                    vibrate();
+                }
+            });
+        });
+        typingThread.start();
+    }
+
+    private void renderLiveCursorSpan(String fullText, int activeIdx) {
+        if (fullText.isEmpty() || activeIdx < 0 || activeIdx >= fullText.length()) return;
+        int windowStart = Math.max(0, activeIdx - 90);
+        int windowEnd = Math.min(fullText.length(), activeIdx + 90);
+        String slice = fullText.substring(windowStart, windowEnd);
+        int relIdx = activeIdx - windowStart;
+
+        SpannableStringBuilder ssb = new SpannableStringBuilder(slice);
+        int colSec = getColorCompat(R.color.g_text_secondary);
+        int colMuted = getColorCompat(R.color.g_text_muted);
+        int colAccentBg = getColorCompat(R.color.g_accent);
+        int colAccentFg = getColorCompat(R.color.g_accent_on);
+
+        if (relIdx > 0) {
+            ssb.setSpan(new ForegroundColorSpan(colSec), 0, relIdx, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        ssb.setSpan(new BackgroundColorSpan(colAccentBg), relIdx, relIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ssb.setSpan(new ForegroundColorSpan(colAccentFg), relIdx, relIdx + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (relIdx + 1 < slice.length()) {
+            ssb.setSpan(new ForegroundColorSpan(colMuted), relIdx + 1, slice.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        liveStreamView.setText(ssb);
+    }
+
+    private String formatKeycapToken(char c) {
+        if (c == '\n' || c == '\r') return "Enter";
+        if (c == '\t') return "Tab";
+        if (c == ' ') return "Space";
+        return String.valueOf(c);
+    }
+
+    private void stopTyping() {
+        isTyping = false;
+        isPaused = false;
+        if (typingThread != null) typingThread.interrupt();
+        if (currentMode == MODE_BLUETOOTH && hidManager != null) hidManager.releaseAllKeys();
+        if (currentMode == MODE_WIFI && networkManager != null) networkManager.notifyStop();
+
+        liveStreamView.setVisibility(View.GONE);
+        textInput.setVisibility(View.VISIBLE);
+        textInput.setEnabled(true);
+        btnPauseResume.setVisibility(View.GONE);
+        activeKeyGroup.setVisibility(View.GONE);
+        progressText.setText("Stopped");
+        appendLog("HOLD", "Stopped transmission");
+        syncConnectionStatusForCurrentMode();
+    }
+
+    // ==================== BOTTOM SHEETS (SPEED DIAL & SETUP GUIDE) ====================
+
+    private void showSpeedDialSheet() {
+        BottomSheetDialog dialog = new BottomSheetDialog(this, R.style.Theme_HIDKeyboard_BottomSheet);
+        View sheet = LayoutInflater.from(this).inflate(R.layout.sheet_speed_dial, null);
+        dialog.setContentView(sheet);
+
+        sheet.findViewById(R.id.btn_close_speed_dial).setOnClickListener(v -> dialog.dismiss());
+
+        LinearLayout hostsContainer = sheet.findViewById(R.id.speed_dial_hosts_container);
+        int slotNum = 1;
+
+        for (int i = 0; i < pairedDevicesList.size() && slotNum <= 2; i++) {
+            final int idx = i;
+            final BluetoothDevice dev = pairedDevicesList.get(i);
+            if (!isHidCapableDevice(dev)) continue;
+
+            boolean isActive = currentMode == MODE_BLUETOOTH && hidManager != null
+                    && hidManager.isConnected() && hidManager.getConnectedDevice() != null
+                    && hidManager.getConnectedDevice().getAddress().equals(dev.getAddress());
+
+            View row = buildSpeedDialHostRow("D" + slotNum, getSafeDeviceName(dev),
+                    isActive ? "Connected" : "Bluetooth HID", isActive);
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (currentMode != MODE_BLUETOOTH) setMode(MODE_BLUETOOTH);
+                selectedBtIndex = idx;
+                renderPairedDevicesUI();
+                connectSpecificBtDevice(dev);
+            });
+            hostsContainer.addView(row);
+            slotNum++;
+        }
+
+        String savedIp = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_LAST_IP, "");
+        if (!savedIp.isEmpty()) {
+            boolean wifiActive = currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected();
+            View wifiRow = buildSpeedDialHostRow("D" + slotNum, savedIp + ":7654",
+                    wifiActive ? "Connected" : "WiFi socket", wifiActive);
+            wifiRow.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (currentMode != MODE_WIFI) setMode(MODE_WIFI);
+                ipInput.setText(savedIp);
+                if (networkManager == null || !networkManager.isConnected()) {
+                    handleWifiConnect();
+                }
+            });
+            hostsContainer.addView(wifiRow);
+        } else if (hostsContainer.getChildCount() == 0) {
+            View emptyRow = buildSpeedDialHostRow("D1", "Pair a Bluetooth or WiFi host", "Tap to scan", false);
+            emptyRow.setOnClickListener(v -> {
+                dialog.dismiss();
+                requestDiscoverable();
+            });
+            hostsContainer.addView(emptyRow);
+        }
+
+        sheet.findViewById(R.id.sd_action_paste_type).setOnClickListener(v -> {
+            dialog.dismiss();
+            pasteFromClipboard(true);
+        });
+
+        sheet.findViewById(R.id.sd_action_send_enter).setOnClickListener(v -> {
+            dialog.dismiss();
+            sendInstantHidKey("Enter", (byte) 0x00, (byte) 0x28, "\n");
+        });
+
+        sheet.findViewById(R.id.sd_action_discoverable).setOnClickListener(v -> {
+            dialog.dismiss();
+            requestDiscoverable();
+        });
+
+        TextView themeBadge = sheet.findViewById(R.id.sd_theme_badge);
+        boolean isNight = AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_NO;
+        themeBadge.setText(isNight ? "Graphite dark" : "Graphite light");
+        sheet.findViewById(R.id.sd_action_toggle_theme).setOnClickListener(v -> {
+            dialog.dismiss();
+            toggleGraphiteTheme();
+        });
+
+        sheet.findViewById(R.id.sd_action_release_keys).setOnClickListener(v -> {
+            dialog.dismiss();
+            if (isCountingDown) cancelArmedCountdown();
+            if (isTyping) stopTyping();
+            if (hidManager != null) hidManager.releaseAllKeys();
+            appendLog("OK", "Released all HID modifier and key states");
+            showTopToast("Released all keys");
+        });
+
+        dialog.show();
+    }
+
+    private View buildSpeedDialHostRow(String keyCode, String hostTitle, String rightState, boolean active) {
+        LinearLayout row = new LinearLayout(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        lp.bottomMargin = dp(8);
+        row.setLayoutParams(lp);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), 0, dp(12), 0);
+        row.setBackgroundResource(active ? R.drawable.u_bg_active_row : R.drawable.u_bg_raised_btn);
+        row.setClickable(true);
+        row.setFocusable(true);
+
+        TextView cap = new TextView(this);
+        LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(22));
+        capLp.setMarginEnd(dp(10));
+        cap.setLayoutParams(capLp);
+        cap.setPadding(dp(6), 0, dp(6), 0);
+        cap.setGravity(Gravity.CENTER);
+        cap.setText(keyCode);
+        cap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        cap.setTypeface(android.graphics.Typeface.MONOSPACE);
+        cap.setTextColor(getColorCompat(R.color.g_text_primary));
+        cap.setBackgroundResource(R.drawable.u_bg_keycap);
+
+        TextView title = new TextView(this);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        title.setText(hostTitle);
+        title.setSingleLine(true);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        title.setTextColor(getColorCompat(R.color.g_text_primary));
+
+        TextView state = new TextView(this);
+        state.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        state.setText(rightState);
+        state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        state.setTextColor(getColorCompat(active ? R.color.g_pos : R.color.g_text_muted));
+
+        row.addView(cap);
+        row.addView(title);
+        row.addView(state);
+        return row;
+    }
+
+    private void showSetupGuideSheet(int initialMode) {
+        BottomSheetDialog dialog = new BottomSheetDialog(this, R.style.Theme_HIDKeyboard_BottomSheet);
+        View sheet = LayoutInflater.from(this).inflate(R.layout.sheet_setup_guide, null);
+        dialog.setContentView(sheet);
+
+        sheet.findViewById(R.id.btn_close_guide).setOnClickListener(v -> dialog.dismiss());
+
+        TextView tWifi = sheet.findViewById(R.id.guide_tab_wifi);
+        TextView tBt = sheet.findViewById(R.id.guide_tab_bt);
+        TextView tUsb = sheet.findViewById(R.id.guide_tab_usb);
+        TextView s1 = sheet.findViewById(R.id.guide_step_1);
+        TextView s2 = sheet.findViewById(R.id.guide_step_2);
+        TextView s3 = sheet.findViewById(R.id.guide_step_3);
+
+        Runnable[] applyGuide = new Runnable[1];
+        final int[] selected = {initialMode};
+
+        applyGuide[0] = () -> {
+            TextView[] tabs = {tWifi, tBt, tUsb};
+            for (int i = 0; i < 3; i++) {
+                boolean act = i == selected[0];
+                tabs[i].setBackgroundResource(act ? R.drawable.u_bg_active : 0);
+                tabs[i].setTextColor(getColorCompat(act ? R.color.g_text_primary : R.color.g_text_muted));
+            }
+            if (selected[0] == MODE_WIFI) {
+                s1.setText("Connect both phone and computer to the same WiFi network");
+                s2.setText("Run python server.py on your computer to start listening on port 7654");
+                s3.setText("Enter the displayed laptop IP address and tap Connect WiFi");
+            } else if (selected[0] == MODE_BLUETOOTH) {
+                s1.setText("Enable Bluetooth on both your phone and target computer");
+                s2.setText("Tap Pair new (120s) and initiate pairing from your computer's Bluetooth menu");
+                s3.setText("Select your computer in Paired devices and tap Connect");
+            } else {
+                s1.setText("Connect your phone to the target PC or BIOS screen with a USB data cable");
+                s2.setText("Tap Setup USB HID and grant Superuser root permission when prompted");
+                s3.setText("Direct 8-byte boot keyboard reports stream through /dev/hidg0");
+            }
+        };
+
+        tWifi.setOnClickListener(v -> { selected[0] = MODE_WIFI; applyGuide[0].run(); });
+        tBt.setOnClickListener(v -> { selected[0] = MODE_BLUETOOTH; applyGuide[0].run(); });
+        tUsb.setOnClickListener(v -> { selected[0] = MODE_USB; applyGuide[0].run(); });
+
+        applyGuide[0].run();
+        dialog.show();
     }
 
     // ==================== PERMISSIONS ====================
@@ -387,9 +1790,6 @@ public class MainActivity extends AppCompatActivity {
         }
         perms.add(Manifest.permission.ACCESS_FINE_LOCATION);
         perms.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-        perms.add(Manifest.permission.INTERNET);
-        perms.add(Manifest.permission.ACCESS_NETWORK_STATE);
-        perms.add(Manifest.permission.ACCESS_WIFI_STATE);
 
         List<String> needed = new ArrayList<>();
         for (String p : perms) {
@@ -397,7 +1797,6 @@ public class MainActivity extends AppCompatActivity {
                 needed.add(p);
             }
         }
-
         if (!needed.isEmpty()) {
             ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQUEST_PERMISSIONS);
         } else {
@@ -416,510 +1815,107 @@ public class MainActivity extends AppCompatActivity {
         networkManager = new NetworkManager();
         usbManager = new UsbHidManager();
         initBluetooth();
-        // Auto-load paired devices now that permissions are granted
         loadPairedDevices();
-        appendLog("Ready. Select mode and connect.");
+        appendLog("INFO", "Ready. Select protocol and connect host");
     }
 
-    // ==================== CONNECTION ====================
+    // ==================== STATUS, LOGGING & HELPERS ====================
 
-    private void handleConnect() {
-        switch (currentMode) {
-            case MODE_WIFI:
-                handleWifiConnect();
-                break;
-            case MODE_BLUETOOTH:
-                handleBtConnect();
-                break;
-            case MODE_USB:
-                handleUsbConnect();
-                break;
-        }
+    /**
+     * @param tone 0 = positive (green dot), 1 = warning/standby (amber dot), 2 = error (red dot)
+     */
+    private void setHeaderStatus(String label, int tone) {
+        statusText.setText(label);
+        if (tone == 0) statusDot.setBackgroundResource(R.drawable.u_dot_ok);
+        else if (tone == 2) statusDot.setBackgroundResource(R.drawable.u_dot_err);
+        else statusDot.setBackgroundResource(R.drawable.u_dot_warn);
     }
 
-    // --- WiFi ---
-    private void handleWifiConnect() {
-        if (networkManager != null && networkManager.isConnected()) {
-            networkManager.disconnect();
-            btnConnect.setText("CONNECT");
-            btnConnect.setBackgroundResource(R.drawable.bg_gradient_button);
-            btnStartStop.setEnabled(false);
-            typingSection.setAlpha(0.5f);
-            updateStatus("📶 Disconnected");
-            appendLog("WiFi disconnected by user");
-            return;
-        }
-
-        String ip = ipInput.getText().toString().trim();
-        if (ip.isEmpty()) {
-            updateStatus("⚠️ Enter your laptop's IP address");
-            return;
-        }
-
-        savePreferences();
-        updateStatus("⏳ Connecting to " + ip + "...");
-        appendLog("Connecting to " + ip + ":7654...");
-
-        networkManager.setCallback(new NetworkManager.NetworkCallback() {
-            @Override
-            public void onConnected(String host) {
-                updateStatus("✅ Connected to " + host);
-                updateConnectionStatus("WiFi connected — ready to type!");
-                btnConnect.setText("DISCONNECT");
-                btnConnect.setBackgroundResource(R.drawable.bg_button_danger);
-                btnStartStop.setEnabled(true);
-                typingSection.setAlpha(1.0f);
-                appendLog("✅ Connected to " + host);
-                vibrate();
-            }
-
-            @Override
-            public void onDisconnected() {
-                updateStatus("🔌 WiFi disconnected");
-                updateConnectionStatus("Disconnected");
-                btnConnect.setText("CONNECT");
-                btnConnect.setBackgroundResource(R.drawable.bg_gradient_button);
-                btnStartStop.setEnabled(false);
-                typingSection.setAlpha(0.5f);
-                if (isTyping) stopTyping();
-            }
-
-            @Override
-            public void onError(String error) {
-                updateStatus("❌ Connection failed");
-                updateConnectionStatus(error);
-                appendLog("❌ " + error);
-            }
-
-            @Override
-            public void onStatus(String status) {
-                appendLog("WiFi: " + status);
-            }
-        });
-
-        networkManager.connect(ip);
+    private void showTopToast(String message) {
+        mainHandler.removeCallbacks(hideToastRunnable);
+        topToastText.setText(message);
+        topToastBanner.setVisibility(View.VISIBLE);
+        mainHandler.postDelayed(hideToastRunnable, 2200);
     }
 
-    // --- Bluetooth ---
-    private void handleBtConnect() {
-        if (hidManager != null && hidManager.isConnected()) {
-            hidManager.disconnect();
-            btnConnect.setText("CONNECT");
-            btnConnect.setBackgroundResource(R.drawable.bg_gradient_button);
-            btnStartStop.setEnabled(false);
-            if (typingSection != null) typingSection.setAlpha(0.5f);
-            appendLog("BT disconnected by user");
-            return;
+    private void setLogFilter(String filter) {
+        activeLogFilter = filter;
+        TextView[] tabs = {logFilterAll, logFilterLink, logFilterBt, logFilterErr};
+        String[] keys = {"ALL", "LINK", "BT", "ERR"};
+        for (int i = 0; i < 4; i++) {
+            boolean act = keys[i].equals(filter);
+            tabs[i].setBackgroundResource(act ? R.drawable.u_bg_active : 0);
+            tabs[i].setTextColor(getColorCompat(act ? R.color.g_text_primary : R.color.g_text_muted));
         }
-
-        if (hidManager == null || !hidManager.isRegistered()) {
-            updateStatus("⚠️ BT HID not registered — wait or restart");
-            appendLog("Error: BT HID not registered yet");
-            return;
-        }
-
-        int pos = deviceSpinner.getSelectedItemPosition();
-        if (pos < 0 || pos >= pairedDevicesList.size()) {
-            updateStatus("⚠️ Select a device first");
-            appendLog("Error: No device selected");
-            return;
-        }
-
-        BluetoothDevice device = pairedDevicesList.get(pos);
-        String name = hidManager.getDeviceName(device);
-        updateStatus("⏳ Connecting to " + name + "...");
-        appendLog("Connecting to " + name + "...");
-
-        if (!hidManager.connectToDevice(device)) {
-            updateStatus("Connection failed");
-            appendLog("TIP: On Linux/Mac, try connecting FROM the host's BT settings");
-            appendLog("TIP: Or tap 'Wait for Host' below");
-            btnConnect.setEnabled(true);
-        }
+        refreshLogViews();
     }
 
-    // --- USB ---
-    private void handleUsbConnect() {
-        if (usbManager != null && usbManager.isSetup()) {
-            usbManager.cleanup();
-            btnConnect.setText("SETUP USB HID");
-            btnConnect.setBackgroundResource(R.drawable.bg_gradient_button);
-            btnStartStop.setEnabled(false);
-            if (typingSection != null) typingSection.setAlpha(0.5f);
-            appendLog("USB disconnected by user");
-            return;
-        }
-
-        updateStatus("⏳ Setting up USB HID (needs root)...");
-        usbManager.setCallback(new UsbHidManager.UsbCallback() {
-            @Override
-            public void onUsbReady() {
-                updateStatus("✅ USB HID ready!");
-                updateConnectionStatus("USB HID active");
-                btnConnect.setText("DISABLE USB");
-                btnConnect.setBackgroundResource(R.drawable.bg_button_danger);
-                btnStartStop.setEnabled(true);
-                if (typingSection != null) typingSection.setAlpha(1.0f);
-                vibrate();
-            }
-
-            @Override
-            public void onUsbError(String error) {
-                updateStatus("❌ USB Error");
-                updateConnectionStatus(error);
-                appendLog("❌ " + error);
-            }
-
-            @Override
-            public void onUsbStatusChanged(String status) {
-                appendLog("USB: " + status);
-            }
-        });
-        usbManager.setupUsbGadget();
-    }
-
-    // ==================== BLUETOOTH INIT ====================
-
-    private void initBluetooth() {
-        hidManager = new BluetoothHidManager(this);
-        if (!hidManager.isBluetoothAvailable() || !hidManager.isBluetoothEnabled()) {
-            appendLog("Bluetooth not available/enabled");
-            return;
-        }
-
-        hidManager.setCallback(new BluetoothHidManager.ConnectionCallback() {
-            @Override
-            public void onAppRegistered() {
-                appendLog("BT HID registered");
-                updateStatus("✅ BT HID registered");
-                if (currentMode == MODE_BLUETOOTH) {
-                    loadPairedDevices();
-                    // Auto-connect to the last successfully connected device
-                    SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-                    String lastMac = prefs.getString(PREF_LAST_BT_MAC, null);
-                    int pos = -1;
-                    if (lastMac != null) {
-                        for (int i = 0; i < pairedDevicesList.size(); i++) {
-                            if (pairedDevicesList.get(i).getAddress().equals(lastMac)) {
-                                pos = i;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (pos >= 0 && pos < pairedDevicesList.size()) {
-                        deviceSpinner.setSelection(pos);
-                        BluetoothDevice device = pairedDevicesList.get(pos);
-                        appendLog("Auto-connecting to last device: " + hidManager.getDeviceName(device) + "...");
-                        if (!hidManager.connectToDevice(device)) {
-                            appendLog("Auto-connect failed. Please select manually.");
-                        }
-                    } else if (!pairedDevicesList.isEmpty()) {
-                        deviceSpinner.setSelection(0);
-                    }
-                }
-            }
-
-            @Override
-            public void onAppRegistrationFailed(String reason) {
-                appendLog("BT HID registration failed: " + reason);
-                updateStatus("❌ BT Registration Failed");
-            }
-
-            @Override
-            public void onDeviceConnected(BluetoothDevice device) {
-                String name = hidManager.getDeviceName(device);
-                updateStatus("🔗 BT Connected: " + name);
-                updateConnectionStatus("Connected: " + name);
-                btnConnect.setText("DISCONNECT");
-                btnConnect.setBackgroundResource(R.drawable.bg_button_danger);
-                btnStartStop.setEnabled(true);
-                if (typingSection != null) typingSection.setAlpha(1.0f);
-                appendLog("🔗 Connected to " + name);
-
-                // Save last connected MAC
-                SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
-                editor.putString(PREF_LAST_BT_MAC, device.getAddress());
-                editor.apply();
-
-                vibrate();
-            }
-
-            @Override
-            public void onDeviceDisconnected(BluetoothDevice device) {
-                updateStatus("BT Disconnected");
-                updateConnectionStatus("Disconnected");
-                appendLog("🔌 BT Disconnected from " + hidManager.getDeviceName(device));
-                btnConnect.setText("CONNECT");
-                btnConnect.setBackgroundResource(R.drawable.bg_gradient_button);
-                btnConnect.setEnabled(true);
-                btnStartStop.setEnabled(false);
-                if (typingSection != null) typingSection.setAlpha(0.5f);
-                if (isTyping) stopTyping();
-            }
-
-            @Override
-            public void onDeviceConnecting(BluetoothDevice device) {
-                updateStatus("⏳ BT Connecting...");
-                appendLog("⏳ BT Connecting to " + hidManager.getDeviceName(device));
-                btnConnect.setEnabled(false);
-            }
-
-            @Override
-            public void onProfileReady() {
-                appendLog("BT HID profile ready");
-                btnConnect.setEnabled(true);
-            }
-
-            @Override
-            public void onProfileDisconnected() {
-                appendLog("BT HID profile lost");
-                btnConnect.setEnabled(true);
-            }
-
-            @Override
-            public void onLog(String message) {
-                appendLog("[BT] " + message);
-            }
-        });
-
-        hidManager.init();
-    }
-
-    private void loadPairedDevices() {
-        pairedDevicesList.clear();
-
-        BluetoothAdapter btAdapter = BluetoothAdapter.getDefaultAdapter();
-        java.util.Set<BluetoothDevice> paired = null;
-        if (btAdapter != null && btAdapter.isEnabled()) {
-            try {
-                paired = btAdapter.getBondedDevices();
-            } catch (SecurityException e) {
-                appendLog("BT permission denied — grant in Settings");
-            }
-        }
-
-        if (paired != null && !paired.isEmpty()) {
-            for (BluetoothDevice d : paired) {
-                pairedDevicesList.add(d);
-            }
-        }
-
-        if (pairedDevicesList.isEmpty()) {
-            // Show a simple "no devices" entry
-            List<String> names = new ArrayList<>();
-            names.add("No paired devices found");
-            ArrayAdapter<String> emptyAdapter = new ArrayAdapter<>(this,
-                    R.layout.spinner_item, names);
-            emptyAdapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
-            deviceSpinner.setAdapter(emptyAdapter);
-        } else {
-            DeviceSpinnerAdapter adapter = new DeviceSpinnerAdapter(this, pairedDevicesList);
-            deviceSpinner.setAdapter(adapter);
-        }
-    }
-
-    // ==================== TYPING ====================
-
-    private void startTyping() {
-        String text = textInput.getText().toString();
-        if (text.isEmpty()) {
-            updateStatus("⚠️ Enter text first");
-            return;
-        }
-
-        // Verify connection
-        switch (currentMode) {
-            case MODE_WIFI:
-                if (networkManager == null || !networkManager.isConnected()) {
-                    updateStatus("⚠️ Not connected — tap Connect first");
-                    appendLog("Typing failed: WiFi not connected");
-                    return;
-                }
-                break;
-            case MODE_BLUETOOTH:
-                if (hidManager == null || !hidManager.isConnected()) {
-                    updateStatus("⚠️ BT not connected");
-                    appendLog("Typing failed: BT not connected");
-                    return;
-                }
-                break;
-            case MODE_USB:
-                if (usbManager == null || !usbManager.isSetup()) {
-                    updateStatus("⚠️ USB not ready");
-                    appendLog("Typing failed: USB not ready");
-                    return;
-                }
-                break;
-        }
-
-        isTyping = true;
-        isPaused = false;
-        btnStartStop.setText("STOP");
-        btnStartStop.setBackgroundResource(R.drawable.bg_button_danger);
-        btnStartStop.setTextColor(android.graphics.Color.WHITE);
-        if (btnPauseResume != null) {
-            btnPauseResume.setVisibility(View.VISIBLE);
-            btnPauseResume.setEnabled(true);
-            btnPauseResume.setText("PAUSE");
-            btnPauseResume.setBackgroundResource(R.drawable.bg_card);
-            ((Button)btnPauseResume).setTextColor(android.graphics.Color.WHITE);
-        }
-        textInput.setEnabled(false);
-        progressBar.setMax(text.length());
-        progressBar.setProgress(0);
-
-        String modeName = currentMode == MODE_WIFI ? "WiFi" : currentMode == MODE_BLUETOOTH ? "BT" : "USB";
-        appendLog("▶ Typing " + text.length() + " chars via " + modeName);
-        vibrate();
-
-        if (currentMode == MODE_WIFI) {
-            networkManager.notifyStart();
-        }
-
-        typingThread = new Thread(() -> {
-            int total = text.length();
-            int sent = 0, skipped = 0;
-
-            UsbHidManager.BatchSender batchSender = null;
-            if (currentMode == MODE_USB) {
-                batchSender = usbManager.createBatchSender();
-                if (!batchSender.open()) {
-                    mainHandler.post(() -> { updateStatus("❌ USB batch failed"); stopTyping(); });
-                    return;
-                }
-            }
-
-            try {
-                for (int i = 0; i < total && isTyping; i++) {
-                    while (isPaused && isTyping) {
-                        try { Thread.sleep(100); } catch (InterruptedException e) { break; }
-                    }
-                    if (!isTyping) break;
-
-                    char c = text.charAt(i);
-                    boolean ok = false;
-
-                    switch (currentMode) {
-                        case MODE_WIFI:
-                            ok = networkManager.sendKey(c);
-                            break;
-                        case MODE_BLUETOOTH:
-                            ok = hidManager.sendKey(c);
-                            break;
-                        case MODE_USB:
-                            ok = batchSender.sendKey(c);
-                            break;
-                    }
-
-                    if (ok) sent++; else skipped++;
-
-                    final int prog = i + 1, fS = sent, fK = skipped;
-                    final char cc = c;
-                    mainHandler.post(() -> {
-                        progressBar.setProgress(prog);
-                        String ch = cc == '\n' ? "↵" : cc == '\t' ? "⇥" : cc == ' ' ? "␣" : String.valueOf(cc);
-                        progressText.setText(prog + "/" + total + "  ✓" + fS + " ✗" + fK + "  " + ch);
-                    });
-
-                    try { Thread.sleep(typingDelayMs); } catch (InterruptedException e) { break; }
-                }
-            } finally {
-                if (batchSender != null) batchSender.close();
-                if (currentMode == MODE_BLUETOOTH && hidManager != null) hidManager.releaseAllKeys();
-                if (currentMode == MODE_WIFI && networkManager != null) networkManager.notifyStop();
-            }
-
-            final int fS = sent, fK = skipped;
-            mainHandler.post(() -> {
-                isTyping = false;
-                isPaused = false;
-                btnStartStop.setText("START TYPING");
-                btnStartStop.setBackgroundResource(R.drawable.bg_gradient_button);
-                btnStartStop.setTextColor(android.graphics.Color.WHITE);
-                if (btnPauseResume != null) {
-                    btnPauseResume.setVisibility(View.GONE);
-                }
-                textInput.setEnabled(true);
-                progressText.setText("✅ Done! ✓" + fS + " sent, ✗" + fK + " skipped");
-                appendLog("✅ Done. " + fS + " sent, " + fK + " skipped.");
-                vibrate();
-            });
-        });
-        typingThread.start();
-    }
-
-    private void stopTyping() {
-        isTyping = false;
-        isPaused = false;
-        if (typingThread != null) typingThread.interrupt();
-        if (currentMode == MODE_BLUETOOTH && hidManager != null) hidManager.releaseAllKeys();
-        if (currentMode == MODE_WIFI && networkManager != null) networkManager.notifyStop();
-
-        btnStartStop.setText("START TYPING");
-        btnStartStop.setBackgroundResource(R.drawable.bg_gradient_button);
-        btnStartStop.setTextColor(android.graphics.Color.WHITE);
-        if (btnPauseResume != null) {
-            btnPauseResume.setVisibility(View.GONE);
-        }
-        textInput.setEnabled(true);
-        appendLog("⏸ Stopped");
-        updateStatus("⏸ Stopped");
-    }
-
-    // ==================== HELPERS ====================
-
-    private void updateStatus(String msg) {
-        int iconRes = 0;
-        if (msg.contains("✅")) { iconRes = R.drawable.ic_success; msg = msg.replace("✅", "").trim(); }
-        else if (msg.contains("❌")) { iconRes = R.drawable.ic_error; msg = msg.replace("❌", "").trim(); }
-        else if (msg.contains("⚠️")) { iconRes = R.drawable.ic_warning; msg = msg.replace("⚠️", "").trim(); }
-        else if (msg.contains("🔌") || msg.contains("🔗") || msg.contains("📶")) { iconRes = R.drawable.ic_info; msg = msg.replace("🔌", "").replace("🔗", "").replace("📶", "").trim(); }
-        else if (msg.contains("⏳")) { iconRes = R.drawable.ic_info; msg = msg.replace("⏳", "").trim(); }
-        else if (msg.contains("⏸")) { iconRes = R.drawable.ic_warning; msg = msg.replace("⏸", "").trim(); }
-        
-        statusText.setText(msg);
-        if (iconRes != 0) {
-            statusText.setCompoundDrawablesWithIntrinsicBounds(iconRes, 0, 0, 0);
-            statusText.setCompoundDrawablePadding(8);
-        } else {
-            statusText.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-        }
-    }
-
-    private void updateConnectionStatus(String msg) { connectionStatus.setText(msg); }
-
-    private void appendLog(String msg) {
-        // Strip emojis from the log text as requested
-        msg = msg.replace("✅", "[OK]")
-                 .replace("❌", "[ERR]")
-                 .replace("⚠️", "[WARN]")
-                 .replace("🔌", "[DISC]")
-                 .replace("🔗", "[CONN]")
-                 .replace("📶", "[DISC]")
-                 .replace("⏳", "[WAIT]")
-                 .replace("⏸", "[PAUSED]")
-                 .replace("▶", "[START]");
-                 
-        final String finalMsg = msg;
+    private void appendLog(String tag, String msg) {
+        String cleanMsg = msg.replace("!", "");
+        String time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
         mainHandler.post(() -> {
-            String time = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(new java.util.Date());
-            logText.append("[" + time + "] " + finalMsg + "\n");
-            logScrollView.post(() -> logScrollView.fullScroll(View.FOCUS_DOWN));
+            logEntries.add(new LogEntry(time, tag, cleanMsg));
+            if (logEntries.size() > 120) {
+                logEntries.remove(0);
+            }
+            refreshLogViews();
         });
+    }
+
+    private void refreshLogViews() {
+        logCountText.setText("Log (" + logEntries.size() + ")");
+        if (logEntries.isEmpty()) {
+            logTickerText.setText("Log empty");
+            logText.setText("");
+            return;
+        }
+        LogEntry last = logEntries.get(logEntries.size() - 1);
+        logTickerText.setText("[" + last.tag + "] " + last.message);
+
+        logText.setText(buildFilteredLogString());
+        if (logExpanded) {
+            logScrollView.post(() -> logScrollView.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private String buildFilteredLogString() {
+        StringBuilder sb = new StringBuilder();
+        for (LogEntry e : logEntries) {
+            if (!"ALL".equals(activeLogFilter)) {
+                if ("LINK".equals(activeLogFilter) && !("LINK".equals(e.tag) || "OK".equals(e.tag))) continue;
+                if ("BT".equals(activeLogFilter) && !"BT".equals(e.tag)) continue;
+                if ("ERR".equals(activeLogFilter) && !"ERR".equals(e.tag)) continue;
+            }
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.time).append(" [").append(e.tag).append("] ").append(e.message);
+        }
+        return sb.toString();
+    }
+
+    private int getColorCompat(int resId) {
+        return ContextCompat.getColor(this, resId);
+    }
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
     }
 
     private void vibrate() {
         try {
             Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-            if (v != null) v.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE));
+            if (v != null) v.vibrate(VibrationEffect.createOneShot(55, VibrationEffect.DEFAULT_AMPLITUDE));
         } catch (Exception ignored) {}
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (isTyping) { isTyping = false; if (typingThread != null) typingThread.interrupt(); }
+        mainHandler.removeCallbacksAndMessages(null);
+        if (isTyping) {
+            isTyping = false;
+            if (typingThread != null) typingThread.interrupt();
+        }
         if (hidManager != null) hidManager.cleanup();
         if (usbManager != null) usbManager.cleanup();
         if (networkManager != null) networkManager.cleanup();

@@ -493,6 +493,34 @@ public class BluetoothHidManager {
     }
 
     /**
+     * Send an arbitrary 8-byte HID key press + release (e.g., Esc, Tab, Enter, Ctrl+C, GUI).
+     */
+    public boolean sendRawHidKey(byte modifier, byte keyCode) {
+        final BluetoothHidDevice hid = hidDevice;
+        final BluetoothDevice device = connectedDevice;
+        if (hid == null || device == null) {
+            return false;
+        }
+        boolean sent = false;
+        try {
+            byte[] pressReport = KeyboardTranslator.buildReport(modifier, keyCode);
+            sent = hid.sendReport(device, 1, pressReport);
+            Thread.sleep(KEY_PRESS_RELEASE_GAP_MS);
+        } catch (SecurityException e) {
+            Log.e(TAG, "SecurityException sending raw HID key", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            try {
+                hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+            } catch (SecurityException e) {
+                Log.e(TAG, "SecurityException releasing raw HID key", e);
+            }
+        }
+        return sent;
+    }
+
+    /**
      * Send a release-all-keys report. Call this when stopping typing
      * to make sure no keys are stuck.
      */

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unslop Graphite Dark Ramp -->
+    <color name="g_deep">#0F0F10</color>
+    <color name="g_page">#141415</color>
+    <color name="g_card">#19191B</color>
+    <color name="g_raised">#232325</color>
+    <color name="g_active">#232325</color>
+    <color name="g_hairline">#14EDEDED</color>
+    <color name="g_hairline_active">#24EDEDED</color>
+    <color name="g_top_highlight">#14FFFFFF</color>
+
+    <!-- 3 Text Roles -->
+    <color name="g_text_primary">#EDEDED</color>
+    <color name="g_text_secondary">#A1A1A6</color>
+    <color name="g_text_muted">#85858B</color>
+
+    <!-- Signal Amber Accent -->
+    <color name="g_accent">#F59E0B</color>
+    <color name="g_accent_ink">#F59E0B</color>
+    <color name="g_accent_on">#141415</color>
+
+    <!-- Toned Semantics -->
+    <color name="g_pos">#4CC38A</color>
+    <color name="g_neg">#E5484D</color>
+
+    <!-- Deliberate Off-White Primary & Toned Danger Controls -->
+    <color name="g_btn_primary_bg">#EDEDED</color>
+    <color name="g_btn_primary_text">#141415</color>
+    <color name="g_btn_primary_border">#29FFFFFF</color>
+    <color name="g_btn_danger_bg">#24E5484D</color>
+    <color name="g_btn_danger_border">#47E5484D</color>
+    <color name="g_btn_danger_text">#F27579</color>
+
+    <!-- Signature Molded Keycap -->
+    <color name="g_keycap_bg">#232325</color>
+    <color name="g_keycap_border">#1FEDEDED</color>
+    <color name="g_keycap_lip">#0F0F10</color>
+    <color name="g_ripple">#1FEDEDED</color>
+
+    <!-- Instrument Gauge & Slider -->
+    <color name="g_track">#1AEDEDED</color>
+    <color name="g_tick">#38EDEDED</color>
+    <color name="g_thumb_border">#141415</color>
+    <color name="g_scrim">#99000000</color>
+</resources>
