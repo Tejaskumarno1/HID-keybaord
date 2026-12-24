@@ -9,6 +9,8 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Sends keystrokes to the companion server running on the laptop via WiFi/TCP.
@@ -38,6 +40,7 @@ public class NetworkManager {
     private NetworkCallback callback;
     private String connectedHost = "";
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService controlExecutor = Executors.newSingleThreadExecutor();
 
     public void setCallback(NetworkCallback callback) {
         this.callback = callback;
@@ -161,31 +164,33 @@ public class NetworkManager {
     }
 
     /**
-     * Send a raw control message.
+     * Send a raw control message safely under socket lock.
      */
     private void sendRaw(String msg) {
-        if (outputStream == null) return;
+        if (!isConnected || outputStream == null) return;
         try {
-            byte[] data = (msg + "\0").getBytes(StandardCharsets.UTF_8);
-            outputStream.write(data);
-            outputStream.flush();
+            synchronized (this) {
+                byte[] data = (msg + "\0").getBytes(StandardCharsets.UTF_8);
+                outputStream.write(data);
+                outputStream.flush();
+            }
         } catch (IOException e) {
             Log.e(TAG, "Control message failed", e);
         }
     }
 
     /**
-     * Notify server that typing has started (always off the main thread).
+     * Notify server that typing has started (ordered background executor).
      */
     public void notifyStart() {
-        new Thread(() -> sendRaw("__START__")).start();
+        controlExecutor.execute(() -> sendRaw("__START__"));
     }
 
     /**
-     * Notify server that typing has stopped (always off the main thread).
+     * Notify server that typing has stopped (ordered background executor).
      */
     public void notifyStop() {
-        new Thread(() -> sendRaw("__STOP__")).start();
+        controlExecutor.execute(() -> sendRaw("__STOP__"));
     }
 
     public void disconnect() {

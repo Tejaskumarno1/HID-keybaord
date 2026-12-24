@@ -126,6 +126,7 @@ public class BluetoothHidManager {
     private final Executor executor = Executors.newSingleThreadExecutor();
 
     // Thread-safe state
+    private final Object reportLock = new Object();
     private volatile BluetoothHidDevice hidDevice;
     private volatile BluetoothDevice connectedDevice;
     private volatile ConnectionCallback callback;
@@ -282,10 +283,7 @@ public class BluetoothHidManager {
                                 if (useQos) {
                                     Log.w(TAG, "Registration failed with QoS in callback. Retrying without QoS.");
                                     sendLog("Registration failed with QoS. Retrying without QoS in 500ms.");
-                                    postCallback(() -> {
-                                        try { Thread.sleep(500); } catch (InterruptedException ignored) {}
-                                        registerApp(false);
-                                    });
+                                    mainHandler.postDelayed(() -> executor.execute(() -> registerApp(false)), 500);
                                 } else {
                                     if (isInitialized.get()) {
                                         postCallback(() -> {
@@ -528,7 +526,9 @@ public class BluetoothHidManager {
         try {
             byte combinedMod = (byte) (keyReport.modifier | extraModifier);
             byte[] pressReport = KeyboardTranslator.buildReport(combinedMod, keyReport.keyCode);
-            sent = hid.sendReport(device, 1, pressReport);
+            synchronized (reportLock) {
+                sent = hid.sendReport(device, 1, pressReport);
+            }
             Thread.sleep(keyPressReleaseGapMs);
         } catch (SecurityException e) {
             Log.e(TAG, "SecurityException sending key press", e);
@@ -536,7 +536,9 @@ public class BluetoothHidManager {
             Thread.currentThread().interrupt();
         } finally {
             try {
-                hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                synchronized (reportLock) {
+                    hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                }
             } catch (SecurityException e) {
                 Log.e(TAG, "SecurityException sending key release", e);
             }
@@ -557,7 +559,9 @@ public class BluetoothHidManager {
         boolean sent = false;
         try {
             byte[] pressReport = KeyboardTranslator.buildReport(modifier, keyCode);
-            sent = hid.sendReport(device, 1, pressReport);
+            synchronized (reportLock) {
+                sent = hid.sendReport(device, 1, pressReport);
+            }
             Thread.sleep(keyPressReleaseGapMs);
         } catch (SecurityException e) {
             Log.e(TAG, "SecurityException sending raw HID key", e);
@@ -565,7 +569,9 @@ public class BluetoothHidManager {
             Thread.currentThread().interrupt();
         } finally {
             try {
-                hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                synchronized (reportLock) {
+                    hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                }
             } catch (SecurityException e) {
                 Log.e(TAG, "SecurityException releasing raw HID key", e);
             }
@@ -575,20 +581,33 @@ public class BluetoothHidManager {
 
     /**
      * Send a standard 4-byte relative mouse report (Report ID 2: buttons, dx, dy, wheel).
-     * buttons: bit0=Left, bit1=Right, bit2=Middle.
+     * Synchronized to prevent concurrent L2CAP interleaving with keyboard reports.
+     * Supports horizontal scroll emulation via Shift+Wheel when wheelH != 0 and wheelV == 0.
      */
     public boolean sendMouseReport(int buttons, int dx, int dy, int wheelV, int wheelH) {
         final BluetoothHidDevice hid = hidDevice;
         final BluetoothDevice device = connectedDevice;
         if (hid == null || device == null) return false;
+
+        boolean hScrollEmulate = (wheelH != 0 && wheelV == 0 && dx == 0 && dy == 0);
+        int effWheel = hScrollEmulate ? wheelH : wheelV;
         byte[] report = new byte[]{
                 (byte) (buttons & 0x07),
                 (byte) Math.max(-127, Math.min(127, dx)),
                 (byte) Math.max(-127, Math.min(127, dy)),
-                (byte) Math.max(-127, Math.min(127, wheelV))
+                (byte) Math.max(-127, Math.min(127, effWheel))
         };
         try {
-            return hid.sendReport(device, 2, report);
+            synchronized (reportLock) {
+                if (hScrollEmulate) {
+                    hid.sendReport(device, 1, KeyboardTranslator.buildReport((byte) 0x02, (byte) 0x00));
+                }
+                boolean ok = hid.sendReport(device, 2, report);
+                if (hScrollEmulate) {
+                    hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                }
+                return ok;
+            }
         } catch (SecurityException e) {
             Log.e(TAG, "SecurityException sending mouse report", e);
             return false;
@@ -598,7 +617,7 @@ public class BluetoothHidManager {
     public boolean sendMouseClick(int buttonMask) {
         if (!sendMouseReport(buttonMask, 0, 0, 0, 0)) return false;
         try {
-            Thread.sleep(12);
+            Thread.sleep(10);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -616,7 +635,9 @@ public class BluetoothHidManager {
         byte[] release = new byte[]{0x00, 0x00};
         boolean sent = false;
         try {
-            sent = hid.sendReport(device, 3, press);
+            synchronized (reportLock) {
+                sent = hid.sendReport(device, 3, press);
+            }
             Thread.sleep(14);
         } catch (SecurityException e) {
             Log.e(TAG, "SecurityException sending consumer key", e);
@@ -624,7 +645,9 @@ public class BluetoothHidManager {
             Thread.currentThread().interrupt();
         } finally {
             try {
-                hid.sendReport(device, 3, release);
+                synchronized (reportLock) {
+                    hid.sendReport(device, 3, release);
+                }
             } catch (SecurityException ignored) {}
         }
         return sent;
@@ -638,9 +661,11 @@ public class BluetoothHidManager {
         final BluetoothDevice device = connectedDevice;
         if (hid != null && device != null) {
             try {
-                hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
-                hid.sendReport(device, 2, new byte[]{0, 0, 0, 0});
-                hid.sendReport(device, 3, new byte[]{0, 0});
+                synchronized (reportLock) {
+                    hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                    hid.sendReport(device, 2, new byte[]{0, 0, 0, 0});
+                    hid.sendReport(device, 3, new byte[]{0, 0});
+                }
             } catch (SecurityException e) {
                 Log.e(TAG, "Failed to release all keys", e);
             }

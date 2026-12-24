@@ -1,6 +1,7 @@
 package com.tejas.hidkeyboard;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -53,6 +54,7 @@ public class TrackpadSurfaceView extends View {
     private final Paint reticleCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bounds = new RectF();
+    private Bitmap gridCacheBitmap;
 
     private float dp;
     private float touchX = -1f;
@@ -155,19 +157,60 @@ public class TrackpadSurfaceView extends View {
     public void setThreeFingerGesturesEnabled(boolean enabled) { this.threeFingerGesturesEnabled = enabled; }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        rebuildGridCache(w, h);
+    }
+
+    private void rebuildGridCache(int w, int h) {
+        if (gridCacheBitmap != null) {
+            gridCacheBitmap.recycle();
+            gridCacheBitmap = null;
+        }
+        if (w <= 0 || h <= 0) return;
+        try {
+            gridCacheBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(gridCacheBitmap);
+            float r = 10f * dp;
+            bounds.set(0.5f * dp, 0.5f * dp, w - 0.5f * dp, h - 0.5f * dp);
+            c.drawRoundRect(bounds, r, r, bgPaint);
+            c.drawRoundRect(bounds, r, r, borderPaint);
+
+            float step = 20f * dp;
+            float dotR = 1f * dp;
+            for (float x = step; x < w - step / 2f; x += step) {
+                for (float y = step; y < h - step / 2f; y += step) {
+                    c.drawCircle(x, y, dotR, dotPaint);
+                }
+            }
+        } catch (OutOfMemoryError ignored) {
+            gridCacheBitmap = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        inertiaHandler.removeCallbacks(inertiaRunnable);
+        if (gridCacheBitmap != null) {
+            gridCacheBitmap.recycle();
+            gridCacheBitmap = null;
+        }
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float r = 10f * dp;
-        bounds.set(0.5f * dp, 0.5f * dp, getWidth() - 0.5f * dp, getHeight() - 0.5f * dp);
-        canvas.drawRoundRect(bounds, r, r, bgPaint);
-        canvas.drawRoundRect(bounds, r, r, borderPaint);
-
-        float step = 20f * dp;
-        float dotR = 1f * dp;
-        for (float x = step; x < getWidth() - step / 2f; x += step) {
-            for (float y = step; y < getHeight() - step / 2f; y += step) {
-                canvas.drawCircle(x, y, dotR, dotPaint);
-            }
+        if (gridCacheBitmap == null && getWidth() > 0 && getHeight() > 0) {
+            rebuildGridCache(getWidth(), getHeight());
+        }
+        if (gridCacheBitmap != null && !gridCacheBitmap.isRecycled()) {
+            canvas.drawBitmap(gridCacheBitmap, 0f, 0f, null);
+        } else {
+            float r = 10f * dp;
+            bounds.set(0.5f * dp, 0.5f * dp, getWidth() - 0.5f * dp, getHeight() - 0.5f * dp);
+            canvas.drawRoundRect(bounds, r, r, bgPaint);
+            canvas.drawRoundRect(bounds, r, r, borderPaint);
         }
 
         float rx = (touchX >= 0f) ? touchX : getWidth() / 2f;

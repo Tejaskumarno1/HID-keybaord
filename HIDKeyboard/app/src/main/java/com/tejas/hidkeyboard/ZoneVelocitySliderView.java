@@ -268,6 +268,16 @@ public class ZoneVelocitySliderView extends View {
         }
     }
 
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        removeCallbacks(hidePopRunnable);
+        if (popAnimator != null) {
+            popAnimator.cancel();
+            popAnimator = null;
+        }
+    }
+
     private float dp(float v) {
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }

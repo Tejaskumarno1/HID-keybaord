@@ -6,20 +6,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Zero-queue, lock-free coalescing mouse report dispatcher.
- *
- * Why this cuts Bluetooth HID & WiFi latency dramatically:
- *  - High-refresh touchscreens (120-240Hz) and gyroscopes (100-200Hz) would otherwise
- *    queue hundreds of Runnables behind Bluetooth L2CAP's ~7.5-15ms connection interval,
- *    causing 200-500ms rubber-band lag.
- *  - MouseDispatcher atomically sums all pending (dx, dy, wheelV, wheelH) and drains them
- *    in ONE single HID Report ID 2 packet on a dedicated high-priority thread at up to 125Hz.
- *  - Result: zero backlog, zero GC allocation per move, <10ms pointer latency.
+ * Zero-queue, lock-free coalescing mouse report dispatcher (v2.6).
+ *  - Dedicated URGENT_DISPLAY 125Hz thread decoupled from keyboard typing
+ *  - Unified button-mask state (LMB/RMB/Mid/DragLock never clobber each other)
+ *  - Re-queues dropped L2CAP deltas if sendReport() returns false under RF congestion
  */
 public class MouseDispatcher {
 
     public interface TransportSink {
-        void dispatchMouseMove(int buttons, int dx, int dy, int wheelV, int wheelH);
+        boolean dispatchMouseMove(int buttons, int dx, int dy, int wheelV, int wheelH);
     }
 
     private final TransportSink sink;
@@ -33,7 +28,6 @@ public class MouseDispatcher {
     private final Object wakeLock = new Object();
     private final Thread worker;
 
-    // 8ms minimum pacing (~125Hz) matches standard Bluetooth HID / USB polling without flooding L2CAP
     private static final long MIN_INTERVAL_MS = 8L;
 
     public MouseDispatcher(TransportSink sink) {
@@ -42,22 +36,34 @@ public class MouseDispatcher {
         this.worker.start();
     }
 
-    public void addMove(int buttons, int dx, int dy) {
-        currentButtons.set(buttons);
+    public void addMove(int dx, int dy) {
         if (dx != 0) pendingDx.addAndGet(dx);
         if (dy != 0) pendingDy.addAndGet(dy);
         signal();
     }
 
-    public void addScroll(int buttons, int wheelV, int wheelH) {
-        currentButtons.set(buttons);
+    public void addScroll(int wheelV, int wheelH) {
         if (wheelV != 0) pendingWheelV.addAndGet(wheelV);
         if (wheelH != 0) pendingWheelH.addAndGet(wheelH);
         signal();
     }
 
-    public void setButtons(int buttons) {
-        currentButtons.set(buttons);
+    public void setButtonBit(int mask, boolean down) {
+        int prev, next;
+        do {
+            prev = currentButtons.get();
+            next = down ? (prev | mask) : (prev & ~mask);
+        } while (!currentButtons.compareAndSet(prev, next));
+        buttonDirty.set(true);
+        signal();
+    }
+
+    public int getButtons() {
+        return currentButtons.get();
+    }
+
+    public void clearAllButtons() {
+        currentButtons.set(0);
         buttonDirty.set(true);
         signal();
     }
@@ -90,14 +96,12 @@ public class MouseDispatcher {
                     } catch (InterruptedException e) {
                         if (!running.get()) break;
                     }
-                    // Absorb any extra deltas that arrived during the brief pacing sleep
                     dx += pendingDx.getAndSet(0);
                     dy += pendingDy.getAndSet(0);
                     wv += pendingWheelV.getAndSet(0);
                     wh += pendingWheelH.getAndSet(0);
                 }
 
-                // Split large deltas >127 across immediate packets without losing motion
                 while (dx != 0 || dy != 0 || wv != 0 || wh != 0 || btnChanged) {
                     int stepX = Math.max(-127, Math.min(127, dx));
                     int stepY = Math.max(-127, Math.min(127, dy));
@@ -107,9 +111,20 @@ public class MouseDispatcher {
                     dy -= stepY;
                     wv -= stepWV;
                     wh -= stepWH;
+                    boolean wasBtnChange = btnChanged;
                     btnChanged = false;
+
                     lastSendMs = android.os.SystemClock.uptimeMillis();
-                    sink.dispatchMouseMove(currentButtons.get(), stepX, stepY, stepWV, stepWH);
+                    boolean sent = sink.dispatchMouseMove(currentButtons.get(), stepX, stepY, stepWV, stepWH);
+                    if (!sent && !wasBtnChange) {
+                        // L2CAP momentarily congested — re-queue clamped delta so motion isn't lost
+                        int reX = Math.max(-127, Math.min(127, stepX + dx));
+                        int reY = Math.max(-127, Math.min(127, stepY + dy));
+                        if (reX != 0) pendingDx.addAndGet(reX);
+                        if (reY != 0) pendingDy.addAndGet(reY);
+                        try { Thread.sleep(10); } catch (InterruptedException ignored) {}
+                        break;
+                    }
                 }
             } else {
                 synchronized (wakeLock) {

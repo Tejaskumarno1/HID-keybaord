@@ -1,5 +1,6 @@
 package com.tejas.hidkeyboard;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -7,12 +8,14 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 /**
  * Lightweight Foreground Service that keeps the Bluetooth HID profile
@@ -26,6 +29,14 @@ public class HidKeepAliveService extends Service {
     private static final String EXTRA_STATUS = "extra_status";
 
     public static void start(Context context, String statusText) {
+        // On Android 14+ (API 34+), FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE requires
+        // BLUETOOTH_CONNECT runtime permission; skip gracefully for WiFi-only users without BT grant.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+        }
         Intent intent = new Intent(context, HidKeepAliveService.class);
         intent.putExtra(EXTRA_STATUS, statusText);
         try {
@@ -70,15 +81,21 @@ public class HidKeepAliveService extends Service {
                 .build();
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    stopSelf();
+                    return START_NOT_STICKY;
+                }
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
         } catch (Exception e) {
-            try {
-                startForeground(NOTIFICATION_ID, notification);
-            } catch (Exception ignored) {}
+            stopSelf();
+            return START_NOT_STICKY;
         }
 
         return START_STICKY;

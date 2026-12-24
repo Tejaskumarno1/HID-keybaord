@@ -97,10 +97,50 @@ public class KeyboardTranslator {
     }
 
     /**
+     * Normalize pasted text before typing:
+     *  - Collapses CRLF (\r\n) and lone CR (\r) into single LF (\n) to prevent double-Enter
+     *  - Maps smart/curly quotes, em/en dashes, ellipsis, and non-breaking spaces to ASCII
+     */
+    public static String normalizeText(String input) {
+        if (input == null || input.isEmpty()) return "";
+        String normalized = input
+                .replace("\r\n", "\n")
+                .replace('\r', '\n')
+                .replace('\u201C', '"')
+                .replace('\u201D', '"')
+                .replace('\u2018', '\'')
+                .replace('\u2019', '\'')
+                .replace('\u2014', '-')
+                .replace('\u2013', '-')
+                .replace('\u00A0', ' ')
+                .replace("\u2026", "...");
+        return normalized;
+    }
+
+    /**
      * Get the HID key report for a character.
      * Returns null if the character is not mapped.
      */
     public static KeyReport getKeyReport(char c) {
+        switch (c) {
+            case '\u201C':
+            case '\u201D':
+                c = '"';
+                break;
+            case '\u2018':
+            case '\u2019':
+                c = '\'';
+                break;
+            case '\u2014':
+            case '\u2013':
+                c = '-';
+                break;
+            case '\u00A0':
+                c = ' ';
+                break;
+            default:
+                break;
+        }
         return KEY_MAP.get(c);
     }
 

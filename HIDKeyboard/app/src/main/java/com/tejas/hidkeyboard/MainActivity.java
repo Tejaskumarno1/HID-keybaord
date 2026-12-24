@@ -84,6 +84,15 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private static final String PREF_HOST_OS_PREFIX = "host_os_for_";
     private static final String PREF_HOLD_GAP_MS = "hold_gap_ms";
     private static final String PREF_NATURAL_SCROLL = "natural_scroll";
+    private static final String PREF_TRACKPAD_GAIN = "trackpad_gain";
+    private static final String PREF_TRACKPAD_SCROLL_SPEED = "trackpad_scroll_speed";
+    private static final String PREF_PAD_TAP_CLICK = "pad_tap_click";
+    private static final String PREF_PAD_2F_RIGHT = "pad_2f_right";
+    private static final String PREF_PAD_PINCH_ZOOM = "pad_pinch_zoom";
+    private static final String PREF_PAD_3F_GESTURES = "pad_3f_gestures";
+    private static final String PREF_GYRO_INVERT_Y = "gyro_invert_y";
+    private static final String PREF_GYRO_TILT_SCROLL = "gyro_tilt_scroll";
+    private static final String PREF_LAND_VOL_CLICKS = "land_vol_clicks";
 
     private static final int WS_SCRIPT = 0;
     private static final int WS_KEYBOARD = 1;
@@ -142,6 +151,17 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean landShiftActive = false;
     private byte landLatchedMod = 0x00;
     private boolean landEditMode = false;
+    private static class LandKeyHolder {
+        final TextView view;
+        final String label;
+        final boolean isCustom;
+        LandKeyHolder(TextView view, String label, boolean isCustom) {
+            this.view = view;
+            this.label = label;
+            this.isCustom = isCustom;
+        }
+    }
+    private final List<LandKeyHolder> landKeyHolders = new ArrayList<>();
     private final Runnable unfreezeLandGyroRunnable = () -> {
         landGyroFrozenNow = false;
         updateLandscapeGyroBadge();
@@ -1521,7 +1541,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             showTopToast("Connect a host device first");
             return;
         }
-        new Thread(() -> {
+        liveInputExecutor.execute(() -> {
             boolean ok = false;
             if (currentMode == MODE_BLUETOOTH && hidManager != null) {
                 ok = hidManager.sendRawHidKey(modifier, keyCode);
@@ -1540,7 +1560,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     appendLog("ERR", "Keystroke " + keyLabel + " not supported on active transport");
                 }
             });
-        }).start();
+        });
     }
 
     private void startTypingFlow() {
@@ -1593,7 +1613,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void beginKeystrokeThread() {
-        final String text = textInput.getText().toString();
+        final String text = KeyboardTranslator.normalizeText(textInput.getText().toString());
         if (text.isEmpty() || !isCurrentModeConnected()) {
             textInput.setEnabled(true);
             updateStartButtonReadyState();
@@ -2138,6 +2158,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     protected void onPause() {
         super.onPause();
         stopGyroSensor();
+        if (landHoldTrackpadActive) {
+            landHoldTrackpadActive = false;
+            if (landKeyboardRows != null) landKeyboardRows.setAlpha(1.0f);
+            updateLandscapeGyroBadge();
+        }
     }
 
     @Override
@@ -2289,12 +2314,21 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         gyroTogglePresent = findViewById(R.id.gyro_toggle_present);
         splitLiveInput = findViewById(R.id.split_live_input);
 
-        // Load persisted v2.1/v2.3 prefs
+        // Load persisted v2.1–v2.6 prefs
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         isMacHost = "mac".equals(prefs.getString(PREF_HOST_OS, "mac"));
         isNaturalScroll = prefs.getBoolean(PREF_NATURAL_SCROLL, true);
         holdGapMs = prefs.getLong(PREF_HOLD_GAP_MS, 8L);
         keyFeedbackEnabled = prefs.getBoolean(PREF_KEY_FEEDBACK, true);
+        trackpadGain = prefs.getFloat(PREF_TRACKPAD_GAIN, 1.5f);
+        trackpadScrollSpeed = prefs.getFloat(PREF_TRACKPAD_SCROLL_SPEED, 1.5f);
+        padTapClickEnabled = prefs.getBoolean(PREF_PAD_TAP_CLICK, true);
+        padTwoFingerRightEnabled = prefs.getBoolean(PREF_PAD_2F_RIGHT, true);
+        padPinchZoomEnabled = prefs.getBoolean(PREF_PAD_PINCH_ZOOM, true);
+        padThreeFingerEnabled = prefs.getBoolean(PREF_PAD_3F_GESTURES, true);
+        gyroInvertY = prefs.getBoolean(PREF_GYRO_INVERT_Y, false);
+        gyroTiltScroll = prefs.getBoolean(PREF_GYRO_TILT_SCROLL, false);
+        landVolMirrorClicks = prefs.getBoolean(PREF_LAND_VOL_CLICKS, true);
 
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -2302,11 +2336,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // Dedicated lock-free 125Hz mouse pipeline (eliminates Bluetooth L2CAP queue lag!)
         mouseDispatcher = new MouseDispatcher((buttons, dx, dy, wheelV, wheelH) -> {
             if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
-                hidManager.sendMouseReport(buttons, dx, dy, wheelV, wheelH);
+                return hidManager.sendMouseReport(buttons, dx, dy, wheelV, wheelH);
             } else if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
-                if (dx != 0 || dy != 0) networkManager.sendMouseMove(dx, dy);
-                if (wheelV != 0 || wheelH != 0) networkManager.sendMouseScroll(wheelH, wheelV);
+                boolean ok = true;
+                if (dx != 0 || dy != 0) ok = networkManager.sendMouseMove(dx, dy);
+                if (wheelV != 0 || wheelH != 0) ok = networkManager.sendMouseScroll(wheelH, wheelV) && ok;
+                return ok;
             }
+            return true;
         });
 
         // Multi-sensor gyroscope + gravity (PUBG world-frame projection)
@@ -2370,7 +2407,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         initLandscapeDeck();
         applyHostOsLabels();
         updateNaturalScrollUi();
-        setTrackpadGain(1.5f);
+        setTrackpadGain(trackpadGain);
+        syncTrackpadGestureConfig();
+        updateGyroToggleUi();
         setWorkspace(WS_SCRIPT);
     }
 
@@ -2755,24 +2794,26 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         setupHoldRepeatKey(findViewById(R.id.pad_scroll_up), () -> sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? -2 : 2, 0));
         setupHoldRepeatKey(findViewById(R.id.pad_scroll_down), () -> sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? 2 : -2, 0));
 
-        // Mouse click buttons
-        findViewById(R.id.pad_btn_left).setOnClickListener(v -> sendMouseClickAsync(0x01, "left"));
-        findViewById(R.id.pad_btn_mid).setOnClickListener(v -> sendMouseClickAsync(0x04, "middle"));
-        findViewById(R.id.pad_btn_right).setOnClickListener(v -> sendMouseClickAsync(0x02, "right"));
-        findViewById(R.id.split_btn_left).setOnClickListener(v -> sendMouseClickAsync(0x01, "left"));
-        findViewById(R.id.split_btn_right).setOnClickListener(v -> sendMouseClickAsync(0x02, "right"));
+        // Mouse click buttons — instant ACTION_DOWN / ACTION_UP press-and-hold (true drag & zero click latency)
+        attachInstantMouseButton(findViewById(R.id.pad_btn_left), 0x01, "left");
+        attachInstantMouseButton(findViewById(R.id.pad_btn_mid), 0x04, "middle");
+        attachInstantMouseButton(findViewById(R.id.pad_btn_right), 0x02, "right");
+        attachInstantMouseButton(findViewById(R.id.split_btn_left), 0x01, "left");
+        attachInstantMouseButton(findViewById(R.id.split_btn_right), 0x02, "right");
 
         padBtnDrag.setOnClickListener(v -> {
             dragLocked = !dragLocked;
             padBtnDrag.setBackgroundResource(dragLocked ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
             padBtnDrag.setTextColor(getColorCompat(dragLocked ? R.color.g_accent_ink : R.color.g_text_primary));
-            liveInputExecutor.execute(() -> {
-                if (currentMode == MODE_BLUETOOTH && hidManager != null) {
-                    hidManager.sendMouseReport(dragLocked ? 0x01 : 0x00, 0, 0, 0, 0);
-                } else if (currentMode == MODE_WIFI && networkManager != null) {
-                    networkManager.sendMouseButton("left", dragLocked);
-                }
-            });
+            if (currentMode == MODE_BLUETOOTH && mouseDispatcher != null) {
+                mouseDispatcher.setButtonBit(0x01, dragLocked);
+            } else if (currentMode == MODE_WIFI) {
+                liveInputExecutor.execute(() -> {
+                    if (networkManager != null && networkManager.isConnected()) {
+                        networkManager.sendMouseButton("left", dragLocked);
+                    }
+                });
+            }
             showTopToast(dragLocked ? "Drag lock ON" : "Drag lock OFF");
         });
 
@@ -2823,15 +2864,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
         gyroToggleInvert.setOnClickListener(v -> {
             gyroInvertY = !gyroInvertY;
-            gyroToggleInvert.setText(gyroInvertY ? "Invert Y: On" : "Invert Y: Off");
-            gyroToggleInvert.setBackgroundResource(gyroInvertY ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
-            gyroToggleInvert.setTextColor(getColorCompat(gyroInvertY ? R.color.g_accent_ink : R.color.g_text_primary));
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_INVERT_Y, gyroInvertY).apply();
+            updateGyroToggleUi();
         });
 
         gyroToggleTiltScroll.setOnClickListener(v -> {
             gyroTiltScroll = !gyroTiltScroll;
-            gyroToggleTiltScroll.setBackgroundResource(gyroTiltScroll ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
-            gyroToggleTiltScroll.setTextColor(getColorCompat(gyroTiltScroll ? R.color.g_accent_ink : R.color.g_text_primary));
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_TILT_SCROLL, gyroTiltScroll).apply();
+            updateGyroToggleUi();
             showTopToast(gyroTiltScroll ? "Tilt scroll ON" : "Tilt scroll OFF");
         });
 
@@ -2843,9 +2883,58 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             showTopToast(gyroPresentMode ? "Volume keys: Next/Prev slide" : "Volume keys: Left/Right click");
         });
 
-        findViewById(R.id.gyro_btn_left).setOnClickListener(v -> sendMouseClickAsync(0x01, "left"));
-        findViewById(R.id.gyro_btn_mid).setOnClickListener(v -> sendMouseClickAsync(0x04, "middle"));
-        findViewById(R.id.gyro_btn_right).setOnClickListener(v -> sendMouseClickAsync(0x02, "right"));
+        attachInstantMouseButton(findViewById(R.id.gyro_btn_left), 0x01, "left");
+        attachInstantMouseButton(findViewById(R.id.gyro_btn_mid), 0x04, "middle");
+        attachInstantMouseButton(findViewById(R.id.gyro_btn_right), 0x02, "right");
+    }
+
+    private void updateGyroToggleUi() {
+        if (gyroToggleInvert != null) {
+            gyroToggleInvert.setText(gyroInvertY ? "Invert Y: On" : "Invert Y: Off");
+            gyroToggleInvert.setBackgroundResource(gyroInvertY ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            gyroToggleInvert.setTextColor(getColorCompat(gyroInvertY ? R.color.g_accent_ink : R.color.g_text_primary));
+        }
+        if (gyroToggleTiltScroll != null) {
+            gyroToggleTiltScroll.setBackgroundResource(gyroTiltScroll ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            gyroToggleTiltScroll.setTextColor(getColorCompat(gyroTiltScroll ? R.color.g_accent_ink : R.color.g_text_primary));
+        }
+    }
+
+    private void attachInstantMouseButton(View view, int btMask, String wifiBtn) {
+        if (view == null) return;
+        view.setOnTouchListener((v, event) -> {
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                v.setPressed(true);
+                playKeyFeedback();
+                if (currentMode == MODE_BLUETOOTH && mouseDispatcher != null) {
+                    mouseDispatcher.setButtonBit(btMask, true);
+                } else if (currentMode == MODE_WIFI) {
+                    liveInputExecutor.execute(() -> {
+                        if (networkManager != null && networkManager.isConnected()) {
+                            networkManager.sendMouseButton(wifiBtn, true);
+                        }
+                    });
+                }
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
+                boolean keepHeld = (btMask == 0x01 && dragLocked);
+                if (!keepHeld) {
+                    if (currentMode == MODE_BLUETOOTH && mouseDispatcher != null) {
+                        mouseDispatcher.setButtonBit(btMask, false);
+                    } else if (currentMode == MODE_WIFI) {
+                        liveInputExecutor.execute(() -> {
+                            if (networkManager != null && networkManager.isConnected()) {
+                                networkManager.sendMouseButton(wifiBtn, false);
+                            }
+                        });
+                    }
+                }
+                return true;
+            }
+            return false;
+        });
     }
 
     private void setMouseSubMode(boolean gyro) {
@@ -2955,7 +3044,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed: %.1fx", trackpadScrollSpeed));
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_TRACKPAD_SCROLL_SPEED, trackpadScrollSpeed).apply();
+            }
         });
         container.addView(scrollBar);
 
@@ -2974,21 +3066,25 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         });
         TextView row1f = buildDialogActionRow("1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"), v -> {
             padTapClickEnabled = !padTapClickEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_TAP_CLICK, padTapClickEnabled).apply();
             syncTrackpadGestureConfig();
             ((TextView) v).setText("1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"));
         });
         TextView row2f = buildDialogActionRow("2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"), v -> {
             padTwoFingerRightEnabled = !padTwoFingerRightEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_2F_RIGHT, padTwoFingerRightEnabled).apply();
             syncTrackpadGestureConfig();
             ((TextView) v).setText("2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"));
         });
         TextView rowPinch = buildDialogActionRow("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"), v -> {
             padPinchZoomEnabled = !padPinchZoomEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_PINCH_ZOOM, padPinchZoomEnabled).apply();
             syncTrackpadGestureConfig();
             ((TextView) v).setText("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"));
         });
         TextView row3f = buildDialogActionRow("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"), v -> {
             padThreeFingerEnabled = !padThreeFingerEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_3F_GESTURES, padThreeFingerEnabled).apply();
             syncTrackpadGestureConfig();
             ((TextView) v).setText("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"));
         });
@@ -3031,6 +3127,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private void setTrackpadGain(float gain) {
         trackpadGain = gain;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_TRACKPAD_GAIN, gain).apply();
         trackpadSurface.setPointerGain(gain);
         splitTrackpadSurface.setPointerGain(gain);
         TextView[] pills = {padGain10, padGain15, padGain22};
@@ -3255,18 +3352,22 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void sendMouseMoveAsync(int buttons, int dx, int dy, int wheelV, int wheelH) {
         if (mouseDispatcher == null) return;
         if (dx != 0 || dy != 0) {
-            mouseDispatcher.addMove(buttons, dx, dy);
+            mouseDispatcher.addMove(dx, dy);
         }
         if (wheelV != 0 || wheelH != 0) {
-            mouseDispatcher.addScroll(buttons, wheelV, wheelH);
+            mouseDispatcher.addScroll(wheelV, wheelH);
         }
     }
 
     private void sendMouseClickAsync(int btMask, String wifiBtn) {
         playKeyFeedback();
         liveInputExecutor.execute(() -> {
-            if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
-                hidManager.sendMouseClick(btMask);
+            if (currentMode == MODE_BLUETOOTH && mouseDispatcher != null && hidManager != null && hidManager.isConnected()) {
+                mouseDispatcher.setButtonBit(btMask, true);
+                try { Thread.sleep(12); } catch (InterruptedException ignored) {}
+                if (!(btMask == 0x01 && dragLocked)) {
+                    mouseDispatcher.setButtonBit(btMask, false);
+                }
             } else if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
                 networkManager.sendMouseClick(wifiBtn);
             }
@@ -3300,14 +3401,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
         findViewById(R.id.btn_enter_landscape).setOnClickListener(v -> enterLandscapeDeck());
         findViewById(R.id.land_btn_exit).setOnClickListener(v -> exitLandscapeDeck());
-        findViewById(R.id.land_btn_lmb).setOnClickListener(v -> {
-            vibrate();
-            sendMouseClickAsync(0x01, "left");
-        });
-        findViewById(R.id.land_btn_rmb).setOnClickListener(v -> {
-            vibrate();
-            sendMouseClickAsync(0x02, "right");
-        });
+        attachInstantMouseButton(findViewById(R.id.land_btn_lmb), 0x01, "left");
+        attachInstantMouseButton(findViewById(R.id.land_btn_rmb), 0x02, "right");
 
         landBtnGyroToggle.setOnClickListener(v -> {
             landGyroActive = !landGyroActive;
@@ -3376,6 +3471,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void exitLandscapeDeck() {
         isLandscapeDeckOpen = false;
         landEditMode = false;
+        landHoldTrackpadActive = false;
+        if (landKeyboardRows != null) landKeyboardRows.setAlpha(1.0f);
         mainHandler.removeCallbacks(unfreezeLandGyroRunnable);
         landscapeDeckOverlay.setVisibility(View.GONE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
@@ -3462,16 +3559,21 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(buildDialogActionRow(
                 "Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"), v -> {
                     gyroTiltScroll = !gyroTiltScroll;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_TILT_SCROLL, gyroTiltScroll).apply();
+                    updateGyroToggleUi();
                     ((TextView) v).setText("Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"));
                 }));
         container.addView(buildDialogActionRow(
                 "Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"), v -> {
                     gyroInvertY = !gyroInvertY;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_INVERT_Y, gyroInvertY).apply();
+                    updateGyroToggleUi();
                     ((TextView) v).setText("Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"));
                 }));
         container.addView(buildDialogActionRow(
                 "Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"), v -> {
                     landVolMirrorClicks = !landVolMirrorClicks;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_VOL_CLICKS, landVolMirrorClicks).apply();
                     ((TextView) v).setText("Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"));
                 }));
         container.addView(buildDialogActionRow("Customize keyboard keys (Edit mode)", v -> {
@@ -3499,6 +3601,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void buildLandscapeKeyboardRows() {
         if (landKeyboardRows == null) return;
         landKeyboardRows.removeAllViews();
+        landKeyHolders.clear();
 
         String[][] rows = new String[][]{
                 landFnLayer
@@ -3570,9 +3673,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
                 tv.setClickable(true);
                 tv.setFocusable(true);
+                landKeyHolders.add(new LandKeyHolder(tv, label, customKey != null));
                 final boolean supportsHoldTrackpad = (label.length() == 1 || "Space".equals(label));
                 if (supportsHoldTrackpad) {
                     final float density = getResources().getDisplayMetrics().density;
+                    final long[] keyDownMs = {0L};
                     final Runnable activateHoldPad = () -> {
                         if (!landEditMode && !landHoldTrackpadActive) {
                             landHoldTrackpadActive = true;
@@ -3594,6 +3699,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         if (act == MotionEvent.ACTION_DOWN) {
                             v.setPressed(true);
                             landHoldTrackpadActive = false;
+                            keyDownMs[0] = SystemClock.uptimeMillis();
                             landPadLastX = event.getRawX();
                             landPadLastY = event.getRawY();
                             mainHandler.postDelayed(activateHoldPad, 220);
@@ -3615,12 +3721,16 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                                 if (dx != 0 || dy != 0) {
                                     sendMouseMoveAsync(dragLocked ? 0x01 : 0x00, dx, dy, 0, 0);
                                 }
-                            } else if (Math.hypot(rawDx, rawDy) > 16f * density) {
-                                // Smooth early handoff if user deliberately starts dragging across keys
-                                mainHandler.removeCallbacks(activateHoldPad);
-                                activateHoldPad.run();
-                                landPadLastX = rx;
-                                landPadLastY = ry;
+                            } else {
+                                float dist = (float) Math.hypot(rawDx, rawDy);
+                                long heldMs = SystemClock.uptimeMillis() - keyDownMs[0];
+                                // Guard fast thumb-roll typing: require >=110ms hold + 22dp drag, or deliberate 34dp swipe
+                                if ((heldMs >= 110L && dist > 22f * density) || dist > 34f * density) {
+                                    mainHandler.removeCallbacks(activateHoldPad);
+                                    activateHoldPad.run();
+                                    landPadLastX = rx;
+                                    landPadLastY = ry;
+                                }
                             }
                             return true;
                         } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
@@ -3669,6 +3779,34 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 .show();
     }
 
+    private void refreshLandscapeKeyVisuals() {
+        for (LandKeyHolder h : landKeyHolders) {
+            String label = h.label;
+            String display = (!landFnLayer && landShiftActive && label.length() == 1 && Character.isLetter(label.charAt(0)))
+                    ? label.toUpperCase(Locale.US) : label;
+            h.view.setText(display);
+
+            boolean isLatched = (landFnLayer && ("fn".equals(label) || "Fn".equals(label)))
+                    || (landShiftActive && "Shift".equals(label))
+                    || (landLatchedMod == 0x08 && ("⌘ Cmd".equals(label) || "Win".equals(label)))
+                    || (landLatchedMod == 0x04 && ("⌥ Opt".equals(label) || "Alt".equals(label)))
+                    || (landLatchedMod == 0x01 && ("⌃ Ctrl".equals(label) || "Ctrl".equals(label)))
+                    || h.isCustom
+                    || landEditMode;
+
+            if ("Return".equals(label) && !landEditMode) {
+                h.view.setBackgroundResource(R.drawable.u_btn_primary_sm);
+                h.view.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+            } else if (isLatched) {
+                h.view.setBackgroundResource(R.drawable.u_bg_keycap_latched);
+                h.view.setTextColor(getColorCompat(R.color.g_accent_ink));
+            } else {
+                h.view.setBackgroundResource(R.drawable.u_bg_keycap);
+                h.view.setTextColor(getColorCompat(R.color.g_text_primary));
+            }
+        }
+    }
+
     private void handleLandscapeKeyPress(String k) {
         playKeyFeedback();
         if (landAutoFreezeOnType && landGyroActive) {
@@ -3679,10 +3817,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
 
         if ("fn".equals(k) || "Fn".equals(k)) { landFnLayer = !landFnLayer; buildLandscapeKeyboardRows(); return; }
-        if ("Shift".equals(k)) { landShiftActive = !landShiftActive; buildLandscapeKeyboardRows(); return; }
-        if ("⌘ Cmd".equals(k) || "Win".equals(k)) { landLatchedMod = (landLatchedMod == 0x08) ? 0x00 : (byte) 0x08; buildLandscapeKeyboardRows(); return; }
-        if ("⌥ Opt".equals(k) || "Alt".equals(k)) { landLatchedMod = (landLatchedMod == 0x04) ? 0x00 : (byte) 0x04; buildLandscapeKeyboardRows(); return; }
-        if ("⌃ Ctrl".equals(k) || "Ctrl".equals(k)) { landLatchedMod = (landLatchedMod == 0x01) ? 0x00 : (byte) 0x01; buildLandscapeKeyboardRows(); return; }
+        if ("Shift".equals(k)) { landShiftActive = !landShiftActive; refreshLandscapeKeyVisuals(); return; }
+        if ("⌘ Cmd".equals(k) || "Win".equals(k)) { landLatchedMod = (landLatchedMod == 0x08) ? 0x00 : (byte) 0x08; refreshLandscapeKeyVisuals(); return; }
+        if ("⌥ Opt".equals(k) || "Alt".equals(k)) { landLatchedMod = (landLatchedMod == 0x04) ? 0x00 : (byte) 0x04; refreshLandscapeKeyVisuals(); return; }
+        if ("⌃ Ctrl".equals(k) || "Ctrl".equals(k)) { landLatchedMod = (landLatchedMod == 0x01) ? 0x00 : (byte) 0x01; refreshLandscapeKeyVisuals(); return; }
 
         byte mod = (byte) (landLatchedMod | (landShiftActive ? 0x02 : 0x00));
         switch (k) {
@@ -3734,7 +3872,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         if (landShiftActive || landLatchedMod != 0x00) {
             landShiftActive = false;
             landLatchedMod = 0x00;
-            buildLandscapeKeyboardRows();
+            refreshLandscapeKeyVisuals();
         }
     }
 }

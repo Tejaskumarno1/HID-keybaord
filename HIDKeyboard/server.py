@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-HID Keyboard & Mouse Companion Server (WiFi LAN v2.1)
+HID Keyboard & Mouse Companion Server (WiFi LAN v2.6)
 =====================================================
 Run this on your laptop (Windows, macOS / MacBook, or Linux).
 Your phone connects over TCP_NODELAY (port 7654) and streams:
@@ -13,8 +13,11 @@ Install:
 
 Run:
     python server.py
+    python server.py --pin 4829          # Optional PIN auth for shared WiFi
+    python server.py --host 127.0.0.1    # Localhost-only (e.g. adb reverse)
 """
 
+import argparse
 import platform
 import socket
 import sys
@@ -31,6 +34,7 @@ except ImportError:
     sys.exit(1)
 
 PORT = 7654
+MAX_BUFFER_BYTES = 1_048_576  # 1 MB receive cap to prevent unbounded memory growth
 IS_MAC = platform.system() == "Darwin"
 keyboard = KeyboardController()
 mouse = MouseController()
@@ -189,22 +193,40 @@ def get_local_ip():
         return "127.0.0.1"
 
 
-def handle_client(conn, addr):
+def handle_client(conn, addr, required_pin=None):
+    try:
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except OSError:
+        pass
     print(f"\n[CONNECTED] Phone {addr[0]}:{addr[1]} (Host OS: {platform.system()})")
     total_typed = 0
     buffer = b""
+    authenticated = required_pin is None
     try:
         while True:
             data = conn.recv(4096)
             if not data:
                 break
             buffer += data
+            if len(buffer) > MAX_BUFFER_BYTES:
+                print(f"[WARN] Receive buffer exceeded {MAX_BUFFER_BYTES} bytes from {addr[0]}; disconnecting")
+                break
             while b"\x00" in buffer:
                 msg, buffer = buffer.split(b"\x00", 1)
                 text = msg.decode("utf-8", errors="replace")
                 if text == "__PING__":
                     conn.sendall(b"PONG\x00")
                     continue
+                if not authenticated:
+                    if text == f"__AUTH__:{required_pin}":
+                        authenticated = True
+                        conn.sendall(b"AUTH_OK\x00")
+                        print(f"[AUTH] Client {addr[0]} authenticated")
+                        continue
+                    else:
+                        conn.sendall(b"AUTH_ERR\x00")
+                        print(f"[AUTH] Rejected unauthenticated packet from {addr[0]}")
+                        return
                 if text == "__START__":
                     print("[START] Payload streaming...")
                     continue
@@ -240,30 +262,37 @@ def handle_client(conn, addr):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="HID Keyboard & Mouse Companion Server (WiFi LAN)")
+    parser.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=PORT, help=f"TCP port (default: {PORT})")
+    parser.add_argument("--pin", default=None, help="Optional PIN required via __AUTH__:<pin> on shared WiFi")
+    args = parser.parse_args()
+
     local_ip = get_local_ip()
     print("=" * 58)
-    print("  HID Keyboard & Mouse Companion Server (WiFi LAN v2.1)")
+    print("  HID Keyboard & Mouse Companion Server (WiFi LAN v2.6)")
     print("=" * 58)
     print(f"  Host OS:     {platform.system()}")
     print(f"  Laptop IP:   {local_ip}")
-    print(f"  Port:        {PORT}")
+    print(f"  Bind:        {args.host}:{args.port} (TCP_NODELAY)")
+    print(f"  Auth PIN:    {'ENABLED' if args.pin else 'OFF (use --pin on shared WiFi)'}")
     print("  Supports:    Keyboard, Trackpad, Gyro Mouse, Media Keys")
     print("=" * 58)
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        server.bind(("0.0.0.0", PORT))
+        server.bind((args.host, args.port))
     except OSError as e:
-        print(f"[ERR] Cannot bind port {PORT}: {e}")
+        print(f"[ERR] Cannot bind {args.host}:{args.port}: {e}")
         sys.exit(1)
 
     server.listen(1)
-    print(f"Waiting for phone on port {PORT}...\n")
+    print(f"Waiting for phone on port {args.port}...\n")
     try:
         while True:
             conn, addr = server.accept()
-            t = threading.Thread(target=handle_client, args=(conn, addr), daemon=True)
+            t = threading.Thread(target=handle_client, args=(conn, addr, args.pin), daemon=True)
             t.start()
     except KeyboardInterrupt:
         print("\nServer stopped.")
