@@ -90,6 +90,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private static final String PREF_PAD_2F_RIGHT = "pad_2f_right";
     private static final String PREF_PAD_PINCH_ZOOM = "pad_pinch_zoom";
     private static final String PREF_PAD_3F_GESTURES = "pad_3f_gestures";
+    private static final String PREF_PAD_EDGE_GLIDE = "pad_edge_glide";
+    private static final String PREF_PAD_TAP_DRAG = "pad_tap_drag";
     private static final String PREF_GYRO_INVERT_Y = "gyro_invert_y";
     private static final String PREF_GYRO_TILT_SCROLL = "gyro_tilt_scroll";
     private static final String PREF_LAND_VOL_CLICKS = "land_vol_clicks";
@@ -200,6 +202,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean padTwoFingerRightEnabled = true;
     private boolean padPinchZoomEnabled = true;
     private boolean padThreeFingerEnabled = true;
+    private boolean padEdgeGlideEnabled = true;
+    private boolean padTapDragEnabled = true;
     private boolean dragLocked = false;
     private long holdGapMs = 8L;
     private long btMouseIntervalMs = 14L; // 14ms (~71Hz) BT Classic anti-bloat sweet spot
@@ -2331,6 +2335,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         padTwoFingerRightEnabled = prefs.getBoolean(PREF_PAD_2F_RIGHT, true);
         padPinchZoomEnabled = prefs.getBoolean(PREF_PAD_PINCH_ZOOM, true);
         padThreeFingerEnabled = prefs.getBoolean(PREF_PAD_3F_GESTURES, true);
+        padEdgeGlideEnabled = prefs.getBoolean(PREF_PAD_EDGE_GLIDE, true);
+        padTapDragEnabled = prefs.getBoolean(PREF_PAD_TAP_DRAG, true);
         gyroInvertY = prefs.getBoolean(PREF_GYRO_INVERT_Y, false);
         gyroTiltScroll = prefs.getBoolean(PREF_GYRO_TILT_SCROLL, false);
         landVolMirrorClicks = prefs.getBoolean(PREF_LAND_VOL_CLICKS, true);
@@ -2759,6 +2765,28 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             }
 
             @Override
+            public void onFourFingerTap() {
+                // Windows Action Center (Win+A) / macOS Spotlight (Cmd+Space)
+                if (isMacHost) sendLiveSpecialKey("Spotlight", (byte) 0x08, (byte) 0x2C, "CMD_SPACE");
+                else sendLiveSpecialKey("Action Center", (byte) 0x08, (byte) 0x04, "WIN_A");
+            }
+
+            @Override
+            public void onTapDragStateChanged(boolean dragging) {
+                playKeyFeedback();
+                if (currentMode == MODE_BLUETOOTH && mouseDispatcher != null) {
+                    mouseDispatcher.setButtonBit(0x01, dragging || dragLocked);
+                } else if (currentMode == MODE_WIFI) {
+                    final boolean down = dragging || dragLocked;
+                    liveInputExecutor.execute(() -> {
+                        if (networkManager != null && networkManager.isConnected()) {
+                            networkManager.sendMouseButton("left", down);
+                        }
+                    });
+                }
+            }
+
+            @Override
             public void onScroll(int wheelH, int wheelV) {
                 sendMouseMoveAsync(dragLocked ? 0x01 : 0x00, 0, 0, wheelV, wheelH);
             }
@@ -2780,7 +2808,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     if (isMacHost) sendLiveSpecialKey("Mission Ctrl", (byte) 0x01, (byte) 0x52, "MISSION_CTRL");
                     else sendLiveSpecialKey("Task View", (byte) 0x08, (byte) 0x2B, "TASK_VIEW");
                 } else if (dir == TrackpadSurfaceView.SWIPE_DOWN) {
-                    if (isMacHost) sendLiveSpecialKey("App Expose", (byte) 0x01, (byte) 0x51, "ESC");
+                    if (isMacHost) sendLiveSpecialKey("App Expose", (byte) 0x01, (byte) 0x51, "APP_EXPOSE");
+                    else sendLiveSpecialKey("Show Desktop", (byte) 0x08, (byte) 0x07, "WIN_D");
+                } else if (dir == TrackpadSurfaceView.SWIPE_LEFT) {
+                    if (isMacHost) sendLiveSpecialKey("Space ←", (byte) 0x01, (byte) 0x50, "DESK_LEFT");
+                    else sendLiveSpecialKey("Prev App", (byte) 0x06, (byte) 0x2B, "ALT_SHIFT_TAB");
+                } else if (dir == TrackpadSurfaceView.SWIPE_RIGHT) {
+                    if (isMacHost) sendLiveSpecialKey("Space →", (byte) 0x01, (byte) 0x4F, "DESK_RIGHT");
+                    else sendLiveSpecialKey("Next App", (byte) 0x04, (byte) 0x2B, "ALT_TAB");
+                }
+            }
+
+            @Override
+            public void onFourFingerSwipe(int dir) {
+                if (dir == TrackpadSurfaceView.SWIPE_UP) {
+                    if (isMacHost) sendLiveSpecialKey("Mission Ctrl", (byte) 0x01, (byte) 0x52, "MISSION_CTRL");
+                    else sendLiveSpecialKey("Task View", (byte) 0x08, (byte) 0x2B, "TASK_VIEW");
+                } else if (dir == TrackpadSurfaceView.SWIPE_DOWN) {
+                    if (isMacHost) sendLiveSpecialKey("App Expose", (byte) 0x01, (byte) 0x51, "APP_EXPOSE");
                     else sendLiveSpecialKey("Show Desktop", (byte) 0x08, (byte) 0x07, "WIN_D");
                 } else if (dir == TrackpadSurfaceView.SWIPE_LEFT) {
                     if (isMacHost) sendLiveSpecialKey("Desk ←", (byte) 0x01, (byte) 0x50, "DESK_LEFT");
@@ -3003,6 +3048,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             p.setScrollSpeed(trackpadScrollSpeed);
             p.setNaturalScroll(isNaturalScroll);
             p.setTapToClickEnabled(padTapClickEnabled);
+            p.setTapToDragEnabled(padTapDragEnabled);
+            p.setEdgeGlideEnabled(padEdgeGlideEnabled);
             p.setTwoFingerRightClickEnabled(padTwoFingerRightEnabled);
             p.setPinchZoomEnabled(padPinchZoomEnabled);
             p.setThreeFingerGesturesEnabled(padThreeFingerEnabled);
@@ -3110,11 +3157,23 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             syncTrackpadGestureConfig();
             ((TextView) v).setText("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"));
         });
-        TextView row3f = buildDialogActionRow("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"), v -> {
+        TextView row3f = buildDialogActionRow("3F & 4F OS multi-gestures: " + (padThreeFingerEnabled ? "ON" : "OFF"), v -> {
             padThreeFingerEnabled = !padThreeFingerEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_3F_GESTURES, padThreeFingerEnabled).apply();
             syncTrackpadGestureConfig();
-            ((TextView) v).setText("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"));
+            ((TextView) v).setText("3F & 4F OS multi-gestures: " + (padThreeFingerEnabled ? "ON" : "OFF"));
+        });
+        TextView rowEdge = buildDialogActionRow("Edge auto-glide (bezel assist): " + (padEdgeGlideEnabled ? "ON" : "OFF"), v -> {
+            padEdgeGlideEnabled = !padEdgeGlideEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_EDGE_GLIDE, padEdgeGlideEnabled).apply();
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("Edge auto-glide (bezel assist): " + (padEdgeGlideEnabled ? "ON" : "OFF"));
+        });
+        TextView rowDrag = buildDialogActionRow("Double-tap & hold (Tap-to-Drag): " + (padTapDragEnabled ? "ON" : "OFF"), v -> {
+            padTapDragEnabled = !padTapDragEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_TAP_DRAG, padTapDragEnabled).apply();
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("Double-tap & hold (Tap-to-Drag): " + (padTapDragEnabled ? "ON" : "OFF"));
         });
         TextView rowRate = buildDialogActionRow(getBtReportRateLabel(), v -> {
             btMouseIntervalMs = (btMouseIntervalMs == 14L) ? 10L : (btMouseIntervalMs == 10L ? 18L : 14L);
@@ -3129,6 +3188,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
         container.addView(rowNat);
         container.addView(row1f);
+        container.addView(rowDrag);
+        container.addView(rowEdge);
         container.addView(row2f);
         container.addView(rowPinch);
         container.addView(row3f);

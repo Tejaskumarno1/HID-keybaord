@@ -14,12 +14,15 @@ import android.view.View;
 import androidx.core.content.ContextCompat;
 
 /**
- * Precision multi-touch trackpad surface (v2.5):
- *  - Sub-pixel fractional remainder accumulation (zero sticky slow moves)
- *  - MacBook-style adaptive acceleration curve (1:1 micro precision + effortless fast sweep)
- *  - 2-finger smooth momentum/inertia scroll decay
- *  - 1F move/tap-click, 2F right-click/scroll/pinch-zoom, 3F tap middle-click & 3F directional swipes
- *  - Direct zero-allocation feed into MouseDispatcher for <10ms Bluetooth HID latency
+ * Precision multi-touch laptop-grade trackpad surface (v2.9):
+ *  - One-handed Thumb-Span acceleration curve (50% phone width reaches 100% laptop width in 1 stroke,
+ *    while slow micro-moves remain 1:1 pixel-accurate)
+ *  - Edge Auto-Glide (bezel assist): holding in the outer 12% rim glides continuously toward corners
+ *  - 1F Tap-to-Click + Double-Tap-and-Hold (Tap-to-Drag)
+ *  - 2F Right-Click, Smooth Momentum Scroll (V+H), and Pinch-to-Zoom
+ *  - 3F Tap (Middle Click) & 3F Swipes (Task View / Mission Control / App Switch / Desktop)
+ *  - 4F Tap (Action Center) & 4F Swipes (Virtual Desktops / Task View / Show Desktop)
+ *  - Cached static dot-grid bitmap + zero-GC move path
  */
 public class TrackpadSurfaceView extends View {
 
@@ -28,9 +31,12 @@ public class TrackpadSurfaceView extends View {
         void onLeftTapClick();
         void onRightTapClick();
         void onMiddleTapClick();
+        void onFourFingerTap();
+        void onTapDragStateChanged(boolean dragging);
         void onScroll(int wheelH, int wheelV);
         void onPinchZoom(boolean zoomIn);
         void onThreeFingerSwipe(int dir); // 0=UP, 1=DOWN, 2=LEFT, 3=RIGHT
+        void onFourFingerSwipe(int dir);  // 0=UP, 1=DOWN, 2=LEFT, 3=RIGHT
     }
 
     public static final int SWIPE_UP = 0;
@@ -43,6 +49,8 @@ public class TrackpadSurfaceView extends View {
     private float scrollSpeed = 1.5f;
     private boolean naturalScroll = true;
     private boolean tapToClickEnabled = true;
+    private boolean tapToDragEnabled = true;
+    private boolean edgeGlideEnabled = true;
     private boolean twoFingerRightClickEnabled = true;
     private boolean pinchZoomEnabled = true;
     private boolean threeFingerGesturesEnabled = true;
@@ -52,6 +60,7 @@ public class TrackpadSurfaceView extends View {
     private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint reticleRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint reticleCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint edgeGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bounds = new RectF();
     private Bitmap gridCacheBitmap;
@@ -67,6 +76,11 @@ public class TrackpadSurfaceView extends View {
     private float downY = 0f;
     private long downTimeMs = 0L;
     private long lastMoveTimeMs = 0L;
+    private long lastTapUpTimeMs = 0L;
+    private float lastTapUpX = 0f;
+    private float lastTapUpY = 0f;
+    private boolean tapDragActive = false;
+
     private int maxPointers = 0;
     private boolean movedEnough = false;
 
@@ -77,20 +91,25 @@ public class TrackpadSurfaceView extends View {
     private long lastInvalidateMs = 0L;
     private long lastTelemetryMs = 0L;
 
+    // Edge Auto-Glide state (outer 12% rim)
+    private float edgeGlideX = 0f; // -1..+1
+    private float edgeGlideY = 0f; // -1..+1
+    private boolean edgeGlidingNow = false;
+
     // Multi-finger state + 2-finger scroll momentum
     private float twoFingerLastX = 0f;
     private float twoFingerLastY = 0f;
     private float twoFingerLastSpan = 0f;
-    private float threeFingerStartX = 0f;
-    private float threeFingerStartY = 0f;
-    private boolean threeFingerTriggered = false;
+    private float multiFingerStartX = 0f;
+    private float multiFingerStartY = 0f;
+    private boolean multiFingerTriggered = false;
 
     private float scrollAccumX = 0f;
     private float scrollAccumY = 0f;
     private float scrollVelY = 0f;
     private float pinchAccum = 0f;
 
-    private final Handler inertiaHandler = new Handler(Looper.getMainLooper());
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final Runnable inertiaRunnable = new Runnable() {
         @Override
         public void run() {
@@ -103,11 +122,32 @@ public class TrackpadSurfaceView extends View {
                 listener.onScroll(0, naturalScroll ? tick : -tick);
             }
             scrollVelY *= 0.84f;
-            inertiaHandler.postDelayed(this, 24);
+            uiHandler.postDelayed(this, 24);
         }
     };
 
-    private String telemetryText = "1F: move/tap · 2F: right/scroll/pinch · 3F: swipe";
+    private final Runnable edgeGlideRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!touching || !edgeGlideEnabled || maxPointers != 1 || (!movedEnough && !tapDragActive)) {
+                edgeGlidingNow = false;
+                return;
+            }
+            if (Math.abs(edgeGlideX) > 0.05f || Math.abs(edgeGlideY) > 0.05f) {
+                edgeGlidingNow = true;
+                int gx = Math.round(edgeGlideX * 14f * pointerGain);
+                int gy = Math.round(edgeGlideY * 14f * pointerGain);
+                if ((gx != 0 || gy != 0) && listener != null) {
+                    listener.onCursorMove(gx, gy);
+                }
+                uiHandler.postDelayed(this, 20);
+            } else {
+                edgeGlidingNow = false;
+            }
+        }
+    };
+
+    private String telemetryText = "1F: thumb-span/drag · 2F: scroll/pinch · 3F/4F: OS gestures";
 
     public TrackpadSurfaceView(Context context) {
         super(context);
@@ -145,6 +185,11 @@ public class TrackpadSurfaceView extends View {
         reticleCorePaint.setStyle(Paint.Style.FILL);
         reticleCorePaint.setColor(amber);
 
+        edgeGlowPaint.setStyle(Paint.Style.STROKE);
+        edgeGlowPaint.setStrokeWidth(3f * dp);
+        edgeGlowPaint.setColor(amber);
+        edgeGlowPaint.setAlpha(185);
+
         hintPaint.setColor(ContextCompat.getColor(context, R.color.g_text_muted));
         hintPaint.setTextSize(10f * dp);
         hintPaint.setTypeface(android.graphics.Typeface.MONOSPACE);
@@ -155,6 +200,8 @@ public class TrackpadSurfaceView extends View {
     public void setScrollSpeed(float speed) { this.scrollSpeed = Math.max(0.5f, Math.min(4.0f, speed)); }
     public void setNaturalScroll(boolean natural) { this.naturalScroll = natural; }
     public void setTapToClickEnabled(boolean enabled) { this.tapToClickEnabled = enabled; }
+    public void setTapToDragEnabled(boolean enabled) { this.tapToDragEnabled = enabled; }
+    public void setEdgeGlideEnabled(boolean enabled) { this.edgeGlideEnabled = enabled; }
     public void setTwoFingerRightClickEnabled(boolean enabled) { this.twoFingerRightClickEnabled = enabled; }
     public void setPinchZoomEnabled(boolean enabled) { this.pinchZoomEnabled = enabled; }
     public void setThreeFingerGesturesEnabled(boolean enabled) { this.threeFingerGesturesEnabled = enabled; }
@@ -194,7 +241,12 @@ public class TrackpadSurfaceView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        inertiaHandler.removeCallbacks(inertiaRunnable);
+        uiHandler.removeCallbacks(inertiaRunnable);
+        uiHandler.removeCallbacks(edgeGlideRunnable);
+        if (tapDragActive && listener != null) {
+            tapDragActive = false;
+            listener.onTapDragStateChanged(false);
+        }
         if (gridCacheBitmap != null) {
             gridCacheBitmap.recycle();
             gridCacheBitmap = null;
@@ -204,27 +256,70 @@ public class TrackpadSurfaceView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (gridCacheBitmap == null && getWidth() > 0 && getHeight() > 0) {
-            rebuildGridCache(getWidth(), getHeight());
+        int w = getWidth();
+        int h = getHeight();
+        if (gridCacheBitmap == null && w > 0 && h > 0) {
+            rebuildGridCache(w, h);
         }
         if (gridCacheBitmap != null && !gridCacheBitmap.isRecycled()) {
             canvas.drawBitmap(gridCacheBitmap, 0f, 0f, null);
         } else {
             float r = 10f * dp;
-            bounds.set(0.5f * dp, 0.5f * dp, getWidth() - 0.5f * dp, getHeight() - 0.5f * dp);
+            bounds.set(0.5f * dp, 0.5f * dp, w - 0.5f * dp, h - 0.5f * dp);
             canvas.drawRoundRect(bounds, r, r, bgPaint);
             canvas.drawRoundRect(bounds, r, r, borderPaint);
         }
 
-        float rx = (touchX >= 0f) ? touchX : getWidth() / 2f;
-        float ry = (touchY >= 0f) ? touchY : getHeight() / 2f;
-        float outerR = touching ? (maxPointers >= 3 ? 24f : maxPointers == 2 ? 20f : 17f) * dp : 14f * dp;
+        // Edge Auto-Glide visual rim cue
+        if (edgeGlidingNow && touching) {
+            float inset = 2f * dp;
+            if (edgeGlideX < -0.05f) canvas.drawLine(inset, 14f * dp, inset, h - 14f * dp, edgeGlowPaint);
+            if (edgeGlideX > 0.05f) canvas.drawLine(w - inset, 14f * dp, w - inset, h - 14f * dp, edgeGlowPaint);
+            if (edgeGlideY < -0.05f) canvas.drawLine(14f * dp, inset, w - 14f * dp, inset, edgeGlowPaint);
+            if (edgeGlideY > 0.05f) canvas.drawLine(14f * dp, h - inset, w - 14f * dp, h - inset, edgeGlowPaint);
+        }
+
+        float rx = (touchX >= 0f) ? touchX : w / 2f;
+        float ry = (touchY >= 0f) ? touchY : h / 2f;
+        float outerR = touching
+                ? (maxPointers >= 4 ? 28f : maxPointers == 3 ? 24f : maxPointers == 2 ? 20f : tapDragActive ? 21f : 17f) * dp
+                : 14f * dp;
         reticleRingPaint.setAlpha(touching ? 235 : 130);
         reticleCorePaint.setAlpha(touching ? 255 : 165);
         canvas.drawCircle(rx, ry, outerR, reticleRingPaint);
-        canvas.drawCircle(rx, ry, 3.5f * dp, reticleCorePaint);
+        canvas.drawCircle(rx, ry, (tapDragActive ? 5.5f : 3.5f) * dp, reticleCorePaint);
 
-        canvas.drawText(telemetryText, 10f * dp, getHeight() - 10f * dp, hintPaint);
+        canvas.drawText(telemetryText, 10f * dp, h - 10f * dp, hintPaint);
+    }
+
+    private void updateEdgeGlideVector(float x, float y) {
+        if (!edgeGlideEnabled || getWidth() <= 0 || getHeight() <= 0) {
+            edgeGlideX = 0f;
+            edgeGlideY = 0f;
+            return;
+        }
+        float rimX = Math.max(22f * dp, getWidth() * 0.12f);
+        float rimY = Math.max(20f * dp, getHeight() * 0.12f);
+        float gx = 0f;
+        float gy = 0f;
+        if (x < rimX) gx = -((rimX - x) / rimX);
+        else if (x > getWidth() - rimX) gx = (x - (getWidth() - rimX)) / rimX;
+        if (y < rimY) gy = -((rimY - y) / rimY);
+        else if (y > getHeight() - rimY) gy = (y - (getHeight() - rimY)) / rimY;
+
+        edgeGlideX = Math.max(-1f, Math.min(1f, gx));
+        edgeGlideY = Math.max(-1f, Math.min(1f, gy));
+
+        boolean inRim = (Math.abs(edgeGlideX) > 0.05f || Math.abs(edgeGlideY) > 0.05f);
+        if (inRim && !edgeGlidingNow && (movedEnough || tapDragActive)) {
+            edgeGlidingNow = true;
+            telemetryText = "Edge glide";
+            uiHandler.removeCallbacks(edgeGlideRunnable);
+            uiHandler.postDelayed(edgeGlideRunnable, 60);
+        } else if (!inRim) {
+            edgeGlidingNow = false;
+            uiHandler.removeCallbacks(edgeGlideRunnable);
+        }
     }
 
     @Override
@@ -239,12 +334,16 @@ public class TrackpadSurfaceView extends View {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                inertiaHandler.removeCallbacks(inertiaRunnable);
+                uiHandler.removeCallbacks(inertiaRunnable);
+                uiHandler.removeCallbacks(edgeGlideRunnable);
                 scrollVelY = 0f;
+                edgeGlideX = 0f;
+                edgeGlideY = 0f;
+                edgeGlidingNow = false;
                 touching = true;
                 maxPointers = 1;
                 movedEnough = false;
-                threeFingerTriggered = false;
+                multiFingerTriggered = false;
                 downTimeMs = lastMoveTimeMs = nowMs;
                 downX = lastX = touchX = event.getX();
                 downY = lastY = touchY = event.getY();
@@ -254,10 +353,26 @@ public class TrackpadSurfaceView extends View {
                 scrollAccumX = 0f;
                 scrollAccumY = 0f;
                 pinchAccum = 0f;
+
+                // Double-tap-and-hold -> Laptop-style Tap-to-Drag (holds LMB until finger lifts)
+                if (tapToDragEnabled && tapToClickEnabled
+                        && (nowMs - lastTapUpTimeMs) < 230L
+                        && Math.hypot(downX - lastTapUpX, downY - lastTapUpY) < 28f * dp) {
+                    tapDragActive = true;
+                    movedEnough = true;
+                    telemetryText = "Tap-Drag (LMB held)";
+                    if (listener != null) listener.onTapDragStateChanged(true);
+                }
                 invalidate();
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
+                uiHandler.removeCallbacks(edgeGlideRunnable);
+                edgeGlidingNow = false;
+                if (tapDragActive) {
+                    tapDragActive = false;
+                    if (listener != null) listener.onTapDragStateChanged(false);
+                }
                 if (count > maxPointers) maxPointers = count;
                 if (count == 2) {
                     twoFingerLastX = (event.getX(0) + event.getX(1)) / 2f;
@@ -266,26 +381,53 @@ public class TrackpadSurfaceView extends View {
                     touchX = twoFingerLastX;
                     touchY = twoFingerLastY;
                 } else if (count >= 3) {
-                    threeFingerStartX = (event.getX(0) + event.getX(1) + event.getX(2)) / 3f;
-                    threeFingerStartY = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f;
-                    threeFingerTriggered = false;
-                    touchX = threeFingerStartX;
-                    touchY = threeFingerStartY;
+                    float sx = 0f, sy = 0f;
+                    int n = Math.min(count, 4);
+                    for (int i = 0; i < n; i++) {
+                        sx += event.getX(i);
+                        sy += event.getY(i);
+                    }
+                    multiFingerStartX = touchX = sx / n;
+                    multiFingerStartY = touchY = sy / n;
+                    multiFingerTriggered = false;
                 }
                 invalidate();
                 return true;
 
             case MotionEvent.ACTION_MOVE:
-                if (count >= 3 && threeFingerGesturesEnabled) {
+                if (count >= 4 && threeFingerGesturesEnabled) {
+                    float cx = (event.getX(0) + event.getX(1) + event.getX(2) + event.getX(3)) / 4f;
+                    float cy = (event.getY(0) + event.getY(1) + event.getY(2) + event.getY(3)) / 4f;
+                    touchX = cx;
+                    touchY = cy;
+                    float dx4 = cx - multiFingerStartX;
+                    float dy4 = cy - multiFingerStartY;
+                    float thresh = 36f * dp;
+                    if (!multiFingerTriggered && (Math.abs(dx4) > thresh || Math.abs(dy4) > thresh)) {
+                        multiFingerTriggered = true;
+                        movedEnough = true;
+                        if (listener != null) {
+                            if (Math.abs(dy4) >= Math.abs(dx4)) {
+                                int dir = dy4 < 0 ? SWIPE_UP : SWIPE_DOWN;
+                                listener.onFourFingerSwipe(dir);
+                                telemetryText = dir == SWIPE_UP ? "4F Swipe Up" : "4F Swipe Down";
+                            } else {
+                                int dir = dx4 < 0 ? SWIPE_LEFT : SWIPE_RIGHT;
+                                listener.onFourFingerSwipe(dir);
+                                telemetryText = dir == SWIPE_LEFT ? "4F Swipe Left" : "4F Swipe Right";
+                            }
+                        }
+                    }
+                } else if (count == 3 && maxPointers == 3 && threeFingerGesturesEnabled) {
                     float cx = (event.getX(0) + event.getX(1) + event.getX(2)) / 3f;
                     float cy = (event.getY(0) + event.getY(1) + event.getY(2)) / 3f;
                     touchX = cx;
                     touchY = cy;
-                    float dx3 = cx - threeFingerStartX;
-                    float dy3 = cy - threeFingerStartY;
-                    float thresh = 40f * dp;
-                    if (!threeFingerTriggered && (Math.abs(dx3) > thresh || Math.abs(dy3) > thresh)) {
-                        threeFingerTriggered = true;
+                    float dx3 = cx - multiFingerStartX;
+                    float dy3 = cy - multiFingerStartY;
+                    float thresh = 38f * dp;
+                    if (!multiFingerTriggered && (Math.abs(dx3) > thresh || Math.abs(dy3) > thresh)) {
+                        multiFingerTriggered = true;
                         movedEnough = true;
                         if (listener != null) {
                             if (Math.abs(dy3) >= Math.abs(dx3)) {
@@ -343,7 +485,7 @@ public class TrackpadSurfaceView extends View {
                         }
                         if ((wh != 0 || wv != 0) && listener != null) {
                             listener.onScroll(wh, wv);
-                            telemetryText = String.format("2F Scroll V:%+d H:%+d", wv, wh);
+                            telemetryText = "2F Scroll V:" + wv + " H:" + wh;
                         }
                     }
                 } else if (count == 1 && maxPointers == 1) {
@@ -360,22 +502,25 @@ public class TrackpadSurfaceView extends View {
                         movedEnough = true;
                     }
 
-                    // Smoothed Precision Touchpad velocity curve (prevents erratic dtMs spikes)
+                    // One-Handed Thumb-Span Curve:
+                    //  - Slow micro-moves (<1.8 dp/frame): 0.72x -> 1:1 pixel accuracy for tiny targets
+                    //  - Medium sweep (1.8..7.5 dp/frame): 0.72x -> 2.35x -> half-screen thumb sweep crosses desktop
+                    //  - Brisk flick (7.5+ dp/frame): up to 4.2x -> single half-screen flick reaches far corner
                     float distDp = (float) Math.hypot(rawDx, rawDy) / dp;
                     float instantVel = distDp * (16f / dtMs);
-                    smoothVel = (smoothVel == 0f) ? instantVel : (0.65f * smoothVel + 0.35f * instantVel);
+                    smoothVel = (smoothVel == 0f) ? instantVel : (0.60f * smoothVel + 0.40f * instantVel);
 
                     float accel;
-                    if (smoothVel < 2.2f) {
-                        accel = 0.78f; // Ultra-fine pixel accuracy for small buttons
-                    } else if (smoothVel < 9.0f) {
-                        accel = 0.78f + ((smoothVel - 2.2f) / 6.8f) * 0.67f; // Smooth ramp 0.78 -> 1.45
+                    if (smoothVel < 1.8f) {
+                        accel = 0.72f;
+                    } else if (smoothVel < 7.5f) {
+                        accel = 0.72f + ((smoothVel - 1.8f) / 5.7f) * 1.63f; // 0.72 -> 2.35
                     } else {
-                        accel = Math.min(2.5f, 1.45f + (smoothVel - 9.0f) * 0.075f); // Effortless sweep
+                        accel = Math.min(4.2f, 2.35f + (smoothVel - 7.5f) * 0.16f); // 2.35 -> 4.20
                     }
 
-                    fracDx += (rawDx / dp) * pointerGain * accel * 1.55f;
-                    fracDy += (rawDy / dp) * pointerGain * accel * 1.55f;
+                    fracDx += (rawDx / dp) * pointerGain * accel * 1.65f;
+                    fracDy += (rawDy / dp) * pointerGain * accel * 1.65f;
                     int dx = (int) fracDx;
                     int dy = (int) fracDy;
                     fracDx -= dx;
@@ -385,10 +530,12 @@ public class TrackpadSurfaceView extends View {
                         listener.onCursorMove(dx, dy);
                         if (nowMs - lastTelemetryMs >= 100L) {
                             lastTelemetryMs = nowMs;
-                            telemetryText = "dx:" + dx + "  dy:" + dy;
+                            telemetryText = (tapDragActive ? "Drag " : "") + "dx:" + dx + "  dy:" + dy;
                         }
                     }
+                    updateEdgeGlideVector(x, y);
                 }
+
                 // Throttle reticle Canvas redraws to ~40fps so UI thread never steals CPU from touch dispatch
                 if (nowMs - lastInvalidateMs >= 24L) {
                     lastInvalidateMs = nowMs;
@@ -399,21 +546,39 @@ public class TrackpadSurfaceView extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 touching = false;
+                edgeGlidingNow = false;
+                edgeGlideX = 0f;
+                edgeGlideY = 0f;
+                uiHandler.removeCallbacks(edgeGlideRunnable);
+
+                if (tapDragActive) {
+                    tapDragActive = false;
+                    if (listener != null) listener.onTapDragStateChanged(false);
+                    telemetryText = "Tap-Drag released";
+                    invalidate();
+                    return true;
+                }
+
                 long elapsed = nowMs - downTimeMs;
                 if (!movedEnough && elapsed < 250 && listener != null) {
-                    if (maxPointers >= 3 && threeFingerGesturesEnabled) {
+                    if (maxPointers >= 4 && threeFingerGesturesEnabled) {
+                        listener.onFourFingerTap();
+                        telemetryText = "4F Tap: Action / Notify";
+                    } else if (maxPointers == 3 && threeFingerGesturesEnabled) {
                         listener.onMiddleTapClick();
                         telemetryText = "3F Tap: Middle click";
                     } else if (maxPointers == 2 && twoFingerRightClickEnabled) {
                         listener.onRightTapClick();
                         telemetryText = "2F Tap: Right click";
                     } else if (maxPointers == 1 && tapToClickEnabled) {
+                        lastTapUpTimeMs = nowMs;
+                        lastTapUpX = event.getX();
+                        lastTapUpY = event.getY();
                         listener.onLeftTapClick();
                         telemetryText = "1F Tap: Left click";
                     }
                 } else if (maxPointers == 2 && Math.abs(scrollVelY) >= 0.8f) {
-                    // Launch smooth MacBook-style 2-finger scroll momentum decay
-                    inertiaHandler.postDelayed(inertiaRunnable, 24);
+                    uiHandler.postDelayed(inertiaRunnable, 24);
                 }
                 invalidate();
                 return true;
