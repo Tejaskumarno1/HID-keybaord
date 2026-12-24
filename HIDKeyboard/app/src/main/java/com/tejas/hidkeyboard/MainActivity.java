@@ -16,6 +16,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -34,6 +35,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -180,6 +182,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     // Gyroscope & One-Euro Filter State
     private SensorManager sensorManager;
     private Sensor gyroSensor;
+    private boolean usingRotationVectorFallback = false;
+    private boolean hasPrevRotAngles = false;
+    private float prevRotAzimuth = 0f;
+    private float prevRotPitch = 0f;
+    private final float[] rotMatrix = new float[9];
+    private final float[] rotOrientation = new float[3];
     private final OneEuroFilter gyroFilterX = new OneEuroFilter(1.2f, 0.08f, 1.0f);
     private final OneEuroFilter gyroFilterY = new OneEuroFilter(1.2f, 0.08f, 1.0f);
     private boolean gyroClutchHeld = false;
@@ -189,7 +197,17 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private float gyroYawDeg = 0f;
     private float gyroPitchDeg = 0f;
     private long lastGyroNs = 0L;
+    private long lastMouseDispatchMs = 0L;
+    private float mouseAccumDx = 0f;
+    private float mouseAccumDy = 0f;
     private float gyroScrollAccum = 0f;
+
+    // Background BT persistence & tactile key feedback
+    private static final String PREF_KEY_FEEDBACK = "key_tick_haptics";
+    private boolean keyFeedbackEnabled = true;
+    private boolean userExplicitlyDisconnectedBt = false;
+    private AudioManager audioManager;
+    private Vibrator cachedVibrator;
 
     // Protocol Tabs
     private LinearLayout tabWifi, tabBt, tabUsb;
@@ -931,6 +949,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             public void onConnected(String host) {
                 rememberRecentWifiIp(host);
                 renderRecentWifiHosts();
+                HidKeepAliveService.start(MainActivity.this, "WiFi LAN · " + host + ":7654");
                 syncConnectionStatusForCurrentMode();
                 appendLog("LINK", "Connected to " + host + ":7654");
                 showTopToast("Connected to " + host);
@@ -940,6 +959,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             @Override
             public void onDisconnected() {
                 if (isTyping) stopTyping();
+                if (hidManager == null || !hidManager.isConnected()) {
+                    HidKeepAliveService.stop(MainActivity.this);
+                }
                 syncConnectionStatusForCurrentMode();
                 appendLog("LINK", "WiFi socket closed");
             }
@@ -1033,7 +1055,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     // --- Bluetooth Connection & Multi-Device Hub ---
     private void handleBtConnect() {
         if (hidManager != null && hidManager.isConnected()) {
+            userExplicitlyDisconnectedBt = true;
             hidManager.disconnect();
+            if (networkManager == null || !networkManager.isConnected()) {
+                HidKeepAliveService.stop(this);
+            }
             appendLog("BT", "Disconnected by user");
             renderPairedDevicesUI();
             updateStartButtonReadyState();
@@ -1185,8 +1211,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     }
                 }
                 String name = getSafeDeviceName(device);
+                userExplicitlyDisconnectedBt = false;
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putString(PREF_LAST_BT_MAC, device.getAddress()).apply();
+                HidKeepAliveService.start(MainActivity.this, "Bluetooth HID · " + name);
 
                 appendLog("LINK", "Connected to " + name);
                 if (currentMode == MODE_BLUETOOTH) {
@@ -1202,6 +1230,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             @Override
             public void onDeviceDisconnected(BluetoothDevice device) {
                 if (isTyping && currentMode == MODE_BLUETOOTH) stopTyping();
+                if (networkManager == null || !networkManager.isConnected()) {
+                    HidKeepAliveService.stop(MainActivity.this);
+                }
                 appendLog("BT", "Disconnected from " + getSafeDeviceName(device));
                 if (currentMode == MODE_BLUETOOTH) {
                     setHeaderStatus("Standby", 1);
@@ -2093,8 +2124,27 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     @Override
     protected void onResume() {
         super.onResume();
-        if (currentWorkspace == WS_MOUSE && isGyroSubMode) {
+        if ((currentWorkspace == WS_MOUSE && isGyroSubMode) || (isLandscapeDeckOpen && landGyroActive)) {
             startGyroSensor();
+        }
+        syncConnectionStatusForCurrentMode();
+        // Auto-recover Bluetooth HID link if Android suspended it while app was backgrounded
+        if (currentMode == MODE_BLUETOOTH && !userExplicitlyDisconnectedBt && hidManager != null) {
+            if (!hidManager.isRegistered()) {
+                hidManager.init();
+            } else if (!hidManager.isConnected() && !hidManager.isConnecting()) {
+                String lastMac = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_LAST_BT_MAC, null);
+                if (lastMac != null) {
+                    loadPairedDevices();
+                    for (BluetoothDevice d : pairedDevicesList) {
+                        if (lastMac.equals(d.getAddress())) {
+                            appendLog("BT", "Reconnecting to " + getSafeDeviceName(d));
+                            hidManager.connectToDevice(d);
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2102,6 +2152,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     protected void onDestroy() {
         super.onDestroy();
         stopGyroSensor();
+        HidKeepAliveService.stop(this);
         liveInputExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         if (isTyping) {
@@ -2111,6 +2162,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         if (hidManager != null) hidManager.cleanup();
         if (usbManager != null) usbManager.cleanup();
         if (networkManager != null) networkManager.cleanup();
+    }
+
+    private void playKeyFeedback() {
+        if (!keyFeedbackEnabled) return;
+        try {
+            if (audioManager != null) {
+                audioManager.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.9f);
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (cachedVibrator != null && cachedVibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cachedVibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK));
+                } else {
+                    cachedVibrator.vibrate(VibrationEffect.createOneShot(14, 110));
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     // ==================== V2.1 WORKSPACES, MANUAL KEYBOARD, TRACKPAD & GYRO ====================
@@ -2200,15 +2269,35 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         gyroTogglePresent = findViewById(R.id.gyro_toggle_present);
         splitLiveInput = findViewById(R.id.split_live_input);
 
-        // Load persisted v2.1 prefs
+        // Load persisted v2.1/v2.3 prefs
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         isMacHost = "mac".equals(prefs.getString(PREF_HOST_OS, "mac"));
         isNaturalScroll = prefs.getBoolean(PREF_NATURAL_SCROLL, true);
         holdGapMs = prefs.getLong(PREF_HOLD_GAP_MS, 8L);
+        keyFeedbackEnabled = prefs.getBoolean(PREF_KEY_FEEDBACK, true);
 
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+
+        // Multi-sensor gyroscope fallback chain (works on virtually every Android device)
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         if (sensorManager != null) {
             gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            usingRotationVectorFallback = false;
+            if (gyroSensor == null) {
+                gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED);
+            }
+            if (gyroSensor == null) {
+                gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+                usingRotationVectorFallback = (gyroSensor != null);
+            }
+            if (gyroSensor == null) {
+                gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+                usingRotationVectorFallback = (gyroSensor != null);
+            }
+        }
+        if (gyroSensor == null && gyroAttitudeReadout != null) {
+            gyroAttitudeReadout.setText("No gyroscope/rotation sensor on device");
         }
 
         // Workspace switcher listeners
@@ -2409,6 +2498,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
                 final byte mod = computeLatchedModifierByte();
                 clearLatchedModifiers();
+                playKeyFeedback();
 
                 liveStreamBuffer.append(typed);
                 if (liveStreamBuffer.length() > 48) {
@@ -2744,9 +2834,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void startGyroSensor() {
         if (sensorManager != null && gyroSensor != null) {
             lastGyroNs = 0L;
+            hasPrevRotAngles = false;
+            mouseAccumDx = 0f;
+            mouseAccumDy = 0f;
             gyroFilterX.reset();
             gyroFilterY.reset();
             sensorManager.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
+        } else if (gyroAttitudeReadout != null) {
+            gyroAttitudeReadout.setText("No gyroscope sensor on this device");
         }
     }
 
@@ -2758,7 +2853,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() != Sensor.TYPE_GYROSCOPE) return;
+        int type = event.sensor.getType();
         long nowNs = event.timestamp;
         if (lastGyroNs == 0L) {
             lastGyroNs = nowNs;
@@ -2766,21 +2861,67 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
         float dt = (nowNs - lastGyroNs) / 1_000_000_000f;
         lastGyroNs = nowNs;
-        if (dt <= 0f || dt > 0.2f) return;
+        if (dt <= 0f || dt > 0.25f) return;
 
-        // Z axis = yaw (left/right), X axis = pitch (up/down)
-        float rawYaw = -event.values[2];
-        float rawPitch = event.values[0];
+        float rawYaw = 0f;
+        float rawPitch = 0f;
+
+        if (!usingRotationVectorFallback && (type == Sensor.TYPE_GYROSCOPE || type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED)) {
+            float gx = event.values[0];
+            float gy = event.values[1];
+            float gz = event.values[2];
+
+            // Remap sensor axes to match current screen rotation (portrait vs landscape left/right)
+            int rot = Surface.ROTATION_0;
+            try {
+                rot = getWindowManager().getDefaultDisplay().getRotation();
+            } catch (Exception ignored) {}
+
+            if (rot == Surface.ROTATION_90) {
+                // Landscape (top rotated left): screen X = +sensor Y, screen Y = -sensor X
+                rawYaw = -gz - (gx * 0.65f);
+                rawPitch = -gy;
+            } else if (rot == Surface.ROTATION_270) {
+                // Reverse landscape
+                rawYaw = -gz + (gx * 0.65f);
+                rawPitch = gy;
+            } else {
+                // Portrait: combine Z (flat yaw) + Y (upright pointer yaw)
+                rawYaw = -gz - (gy * 0.65f);
+                rawPitch = gx;
+            }
+        } else if (usingRotationVectorFallback && (type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR)) {
+            SensorManager.getRotationMatrixFromVector(rotMatrix, event.values);
+            SensorManager.getOrientation(rotMatrix, rotOrientation);
+            float az = rotOrientation[0];
+            float pi = rotOrientation[1];
+            if (!hasPrevRotAngles) {
+                hasPrevRotAngles = true;
+                prevRotAzimuth = az;
+                prevRotPitch = pi;
+                return;
+            }
+            float dAz = az - prevRotAzimuth;
+            if (dAz > Math.PI) dAz -= (float) (2.0 * Math.PI);
+            if (dAz < -Math.PI) dAz += (float) (2.0 * Math.PI);
+            float dPi = pi - prevRotPitch;
+            prevRotAzimuth = az;
+            prevRotPitch = pi;
+            rawYaw = dAz / dt;
+            rawPitch = -dPi / dt;
+        } else {
+            return;
+        }
+
         if (gyroInvertY) rawPitch = -rawPitch;
 
         float filtYaw = gyroFilterX.filter(rawYaw, nowNs);
         float filtPitch = gyroFilterY.filter(rawPitch, nowNs);
 
-        // Deadzone to suppress micro-jitter (~0.045 rad/s)
-        if (Math.abs(filtYaw) < 0.045f) filtYaw = 0f;
-        if (Math.abs(filtPitch) < 0.045f) filtPitch = 0f;
+        // Low deadzone (0.018 rad/s) keeps slow aiming responsive while suppressing resting noise
+        if (Math.abs(filtYaw) < 0.018f) filtYaw = 0f;
+        if (Math.abs(filtPitch) < 0.018f) filtPitch = 0f;
 
-        // Active steering: either Landscape Deck Gyro (when ON & not auto-frozen) OR Portrait Gyro Clutch
         boolean landSteer = isLandscapeDeckOpen && landGyroActive && !landGyroFrozenNow;
         boolean portSteer = !isLandscapeDeckOpen && gyroClutchHeld;
 
@@ -2790,24 +2931,34 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             gyroPitchDeg = Math.max(-45f, Math.min(45f, gyroPitchDeg + (float) Math.toDegrees(filtPitch * dt)));
 
             if (gyroTiltScroll) {
-                gyroScrollAccum += filtPitch * dt * 18f;
+                gyroScrollAccum += filtPitch * dt * 22f;
                 int ticks = (int) gyroScrollAccum;
                 if (ticks != 0) {
                     gyroScrollAccum -= ticks;
                     sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? ticks : -ticks, 0);
                 }
             } else {
-                int dx = Math.round(filtYaw * gain * 14f);
-                int dy = Math.round(-filtPitch * gain * 14f);
-                if (dx != 0 || dy != 0) {
-                    sendMouseMoveAsync(0, dx, dy, 0, 0);
+                // Accumulate fractional deltas and coalesce at ~60Hz so BT L2CAP never stalls
+                mouseAccumDx += filtYaw * gain * 26f * (dt * 60f);
+                mouseAccumDy += -filtPitch * gain * 26f * (dt * 60f);
+                long nowMs = SystemClock.uptimeMillis();
+                if (nowMs - lastMouseDispatchMs >= 16) {
+                    int dx = Math.round(mouseAccumDx);
+                    int dy = Math.round(mouseAccumDy);
+                    if (dx != 0 || dy != 0) {
+                        mouseAccumDx -= dx;
+                        mouseAccumDy -= dy;
+                        lastMouseDispatchMs = nowMs;
+                        sendMouseMoveAsync(0, dx, dy, 0, 0);
+                    }
                 }
             }
         }
 
         if (!isLandscapeDeckOpen && gyroHorizonView != null) {
             gyroHorizonView.updateAttitude(gyroYawDeg, gyroPitchDeg, gyroClutchHeld);
-            gyroAttitudeReadout.setText(String.format(Locale.US, "Yaw %+.0f° · Pitch %+.0f° · One-Euro", gyroYawDeg, gyroPitchDeg));
+            gyroAttitudeReadout.setText(String.format(Locale.US, "Yaw %+.0f° · Pitch %+.0f° · %s",
+                    gyroYawDeg, gyroPitchDeg, usingRotationVectorFallback ? "RotVec" : "Gyro"));
         }
     }
 
@@ -2827,6 +2978,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void sendLiveSpecialKey(String label, byte mod, byte hidKeyCode, String wifiCombo) {
+        playKeyFeedback();
         liveInputExecutor.execute(() -> {
             if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
                 networkManager.sendCombo(wifiCombo);
@@ -2839,6 +2991,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void sendConsumerAction(String label, int usage16, String wifiCombo) {
+        playKeyFeedback();
         liveInputExecutor.execute(() -> {
             if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
                 networkManager.sendCombo(wifiCombo);
@@ -2861,6 +3014,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void sendMouseClickAsync(int btMask, String wifiBtn) {
+        playKeyFeedback();
         liveInputExecutor.execute(() -> {
             if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
                 hidManager.sendMouseClick(btMask);
@@ -3019,6 +3173,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
         String[] items = {
                 "Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"),
+                "Key tick sound & haptics: " + (keyFeedbackEnabled ? "ON" : "OFF"),
                 "Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"),
                 "Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"),
                 "Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"),
@@ -3035,20 +3190,24 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_AUTOFREEZE, landAutoFreezeOnType).apply();
                         showTopToast(landAutoFreezeOnType ? "Auto-freeze ON (350ms)" : "Gyro stays live while typing");
                     } else if (which == 1) {
+                        keyFeedbackEnabled = !keyFeedbackEnabled;
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_KEY_FEEDBACK, keyFeedbackEnabled).apply();
+                        showTopToast(keyFeedbackEnabled ? "Key tick & haptics ON" : "Key tick & haptics OFF");
+                    } else if (which == 2) {
                         gyroTiltScroll = !gyroTiltScroll;
                         showTopToast(gyroTiltScroll ? "Tilt scroll ON" : "Tilt scroll OFF");
-                    } else if (which == 2) {
+                    } else if (which == 3) {
                         gyroInvertY = !gyroInvertY;
                         showTopToast(gyroInvertY ? "Invert Y ON" : "Invert Y OFF");
-                    } else if (which == 3) {
+                    } else if (which == 4) {
                         landVolMirrorClicks = !landVolMirrorClicks;
                         showTopToast(landVolMirrorClicks ? "Volume keys = L/R click" : "Volume keys normal");
-                    } else if (which == 4) {
+                    } else if (which == 5) {
                         landEditMode = true;
                         landBtnEditDone.setVisibility(View.VISIBLE);
                         buildLandscapeKeyboardRows();
                         showTopToast("Tap any key to remap it");
-                    } else if (which == 5) {
+                    } else if (which == 6) {
                         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
                         SharedPreferences.Editor ed = prefs.edit();
                         for (String k : prefs.getAll().keySet()) {
@@ -3168,6 +3327,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void handleLandscapeKeyPress(String k) {
+        playKeyFeedback();
         if (landAutoFreezeOnType && landGyroActive) {
             landGyroFrozenNow = true;
             updateLandscapeGyroBadge();
