@@ -248,59 +248,101 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- COMPACT TRANSPORT BAR (Shown in Keys / Mouse / Split so WiFi / BT / USB is always 1 tap away) -->
+            <!-- COMPACT TRANSPORT BAR (WiFi / BT / USB with uniform 16dp icons) -->
             <LinearLayout
                 android:id="@+id/compact_transport_bar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:padding="6dp"
+                android:padding="4dp"
                 android:layout_marginBottom="10dp"
                 android:background="@drawable/u_bg_card"
                 android:visibility="gone">
 
-                <TextView
+                <LinearLayout
                     android:id="@+id/mini_tab_wifi"
                     android:layout_width="0dp"
-                    android:layout_height="28dp"
+                    android:layout_height="30dp"
                     android:layout_weight="1"
+                    android:orientation="horizontal"
                     android:gravity="center"
-                    android:text="WiFi"
-                    android:textColor="@color/g_text_muted"
-                    android:textSize="11sp"
-                    android:fontFamily="sans-serif-medium"
                     android:clickable="true"
-                    android:focusable="true" />
+                    android:focusable="true">
 
-                <TextView
+                    <ImageView
+                        android:id="@+id/mini_icon_wifi"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_wifi" />
+
+                    <TextView
+                        android:id="@+id/mini_text_wifi"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="WiFi"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="11sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/mini_tab_bt"
                     android:layout_width="0dp"
-                    android:layout_height="28dp"
+                    android:layout_height="30dp"
                     android:layout_weight="1"
                     android:layout_marginStart="4dp"
+                    android:orientation="horizontal"
                     android:gravity="center"
-                    android:text="Bluetooth"
-                    android:textColor="@color/g_text_primary"
-                    android:textSize="11sp"
-                    android:fontFamily="sans-serif-medium"
                     android:background="@drawable/u_bg_active"
                     android:clickable="true"
-                    android:focusable="true" />
+                    android:focusable="true">
 
-                <TextView
+                    <ImageView
+                        android:id="@+id/mini_icon_bt"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_bt" />
+
+                    <TextView
+                        android:id="@+id/mini_text_bt"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Bluetooth"
+                        android:textColor="@color/g_text_primary"
+                        android:textSize="11sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/mini_tab_usb"
                     android:layout_width="0dp"
-                    android:layout_height="28dp"
+                    android:layout_height="30dp"
                     android:layout_weight="1"
                     android:layout_marginStart="4dp"
+                    android:orientation="horizontal"
                     android:gravity="center"
-                    android:text="USB"
-                    android:textColor="@color/g_text_muted"
-                    android:textSize="11sp"
-                    android:fontFamily="sans-serif-medium"
                     android:clickable="true"
-                    android:focusable="true" />
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/mini_icon_usb"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_usb" />
+
+                    <TextView
+                        android:id="@+id/mini_text_usb"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="USB"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="11sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- WORKSPACE 0: SCRIPT / AUTO-TYPER HUB -->
@@ -2268,6 +2310,9 @@
 
         </LinearLayout>
     </ScrollView>
+
+    <!-- Full-Screen Landscape Hardware Keyboard + Active Gyroscope Overlay -->
+    <include layout="@layout/panel_landscape_deck" />
 
     <!-- Top Floating In-App Graphite Confirmation Banner -->
     <LinearLayout

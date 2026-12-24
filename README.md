@@ -27,7 +27,7 @@ Built with a **Graphite & Signal Amber** bench-instrument interface that **autom
 Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejaskumarno1/HID-keybaord/releases) (APKs are excluded from the Git source tree).
 
 1. Open the [latest release](https://github.com/Tejaskumarno1/HID-keybaord/releases/latest).
-2. Download `HIDKeyboard-v2.1.apk` onto your Android device (Android 9+).
+2. Download `HIDKeyboard-v2.2.apk` onto your Android device (Android 9+).
 3. Install the APK (allow installation from unknown sources if prompted).
 
 ---
@@ -42,7 +42,9 @@ Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejasku
 
 ---
 
-## Key Features (v2.1)
+## Key Features (v2.2)
+
+- **Full-Screen Landscape Keyboard + Active Gyroscope**: Tap **Landscape** in the Keys tab to rotate into an immersive 5-row physical QWERTY keyboard (macOS & Windows/Linux + `fn` media layer) while aiming the cursor with the gyroscope, clicking with **top-left Left Click (`LMB`)** and **top-right Right Click (`RMB`)** shoulder triggers, tuning sensitivity (`0.5x–3.0x`), toggling **Smart Auto-Freeze while typing (ON/OFF)**, **Tilt-Scroll**, **Volume = L/R click**, and remapping any key slot via the **Custom Keyboard Builder**.
 
 - **Automatic System Theme**: Follows your phone's Light / Dark setting automatically (`MODE_NIGHT_FOLLOW_SYSTEM`), with optional manual cycle in **Speed Dial**.
 - **Per-Host macOS / MacBook & Windows / Linux Keymaps**: Tap the header `macOS` / `Win/Lin` pill to switch keymaps (remembered automatically per paired Bluetooth host or WiFi IP).

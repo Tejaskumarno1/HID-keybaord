@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/landscape_deck_overlay"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/g_page"
+    android:padding="10dp"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- TOP SHOULDER & GYROSCOPE INSTRUMENT BAR (Clean Version 2 Layout) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <!-- TOP-LEFT CORNER: LEFT CLICK (LMB) -->
+            <LinearLayout
+                android:id="@+id/land_btn_lmb"
+                android:layout_width="116dp"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:background="@drawable/u_bg_shoulder"
+                android:clickable="true"
+                android:focusable="true">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Left click"
+                        android:textColor="@color/g_text_primary"
+                        android:textSize="11sp"
+                        android:fontFamily="sans-serif-medium"
+                        android:singleLine="true" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="LMB"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="9sp"
+                        android:fontFamily="monospace" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/u_dot_warn" />
+            </LinearLayout>
+
+            <!-- CENTER INSTRUMENT STRIP (4 Spacious Controls) -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/u_bg_card">
+
+                <!-- Gyro Active Toggle -->
+                <LinearLayout
+                    android:id="@+id/land_btn_gyro_toggle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:background="@drawable/u_bg_keycap_latched"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/land_gyro_icon"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_gyro"
+                        android:tint="@color/g_accent_ink" />
+
+                    <TextView
+                        android:id="@+id/land_gyro_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Gyro ON"
+                        android:textColor="@color/g_accent_ink"
+                        android:textSize="11sp"
+                        android:fontFamily="monospace"
+                        android:singleLine="true" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <!-- Sensitivity Stepper + Options Popover Trigger -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:background="@drawable/u_bg_raised">
+
+                    <TextView
+                        android:id="@+id/land_sens_minus"
+                        android:layout_width="24dp"
+                        android:layout_height="26dp"
+                        android:gravity="center"
+                        android:text="−"
+                        android:textColor="@color/g_text_secondary"
+                        android:textSize="13sp"
+                        android:fontFamily="monospace"
+                        android:clickable="true"
+                        android:focusable="true" />
+
+                    <TextView
+                        android:id="@+id/land_sens_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="26dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:gravity="center"
+                        android:text="1.6x"
+                        android:textColor="@color/g_text_primary"
+                        android:textSize="11sp"
+                        android:fontFamily="monospace"
+                        android:clickable="true"
+                        android:focusable="true" />
+
+                    <TextView
+                        android:id="@+id/land_sens_plus"
+                        android:layout_width="24dp"
+                        android:layout_height="26dp"
+                        android:gravity="center"
+                        android:text="+"
+                        android:textColor="@color/g_text_secondary"
+                        android:textSize="13sp"
+                        android:fontFamily="monospace"
+                        android:clickable="true"
+                        android:focusable="true" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <!-- Zero Recenter -->
+                <LinearLayout
+                    android:id="@+id/land_btn_zero"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
+                        android:layout_marginEnd="4dp"
+                        android:src="@drawable/ic_u_target"
+                        android:tint="@color/g_text_primary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Zero"
+                        android:textColor="@color/g_text_primary"
+                        android:textSize="11sp"
+                        android:fontFamily="monospace" />
+                </LinearLayout>
+
+                <!-- Edit Done Button (visible only in custom layout edit mode) -->
+                <TextView
+                    android:id="@+id/land_btn_edit_done"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:gravity="center"
+                    android:text="Done"
+                    android:textColor="@color/g_accent_ink"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap_latched"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone" />
+
+                <!-- Exit Landscape -->
+                <FrameLayout
+                    android:id="@+id/land_btn_exit"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_u_exit"
+                        android:tint="@color/g_text_primary" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <!-- TOP-RIGHT CORNER: RIGHT CLICK (RMB) -->
+            <LinearLayout
+                android:id="@+id/land_btn_rmb"
+                android:layout_width="116dp"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:background="@drawable/u_bg_shoulder"
+                android:clickable="true"
+                android:focusable="true">
+
+                <View
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/u_dot_warn" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Right click"
+                        android:textColor="@color/g_text_primary"
+                        android:textSize="11sp"
+                        android:fontFamily="sans-serif-medium"
+                        android:singleLine="true" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="RMB"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="9sp"
+                        android:fontFamily="monospace" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Clean Silent 8dp Breathing Gap -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="8dp" />
+
+        <!-- 5-ROW FULL-SCREEN PHYSICAL QWERTY KEYBOARD CONTAINER -->
+        <LinearLayout
+            android:id="@+id/land_keyboard_rows"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical" />
+    </LinearLayout>
+</FrameLayout>

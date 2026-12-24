@@ -9,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.hardware.Sensor;
@@ -40,9 +41,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
@@ -113,10 +116,33 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     // Workspace & Compact Transport Views
     private View workspaceScript, workspaceKeyboard, workspaceMouse, workspaceSplit;
     private View compactTransportBar;
-    private TextView miniTabWifi, miniTabBt, miniTabUsb;
+    private ImageView iconTabWifi, iconTabBt, iconTabUsb;
+    private LinearLayout miniTabWifi, miniTabBt, miniTabUsb;
+    private ImageView miniIconWifi, miniIconBt, miniIconUsb;
+    private TextView miniTextWifi, miniTextBt, miniTextUsb;
     private LinearLayout wsTabScript, wsTabKeyboard, wsTabMouse, wsTabSplit;
     private ImageView wsIconScript, wsIconKeyboard, wsIconMouse, wsIconSplit;
     private TextView wsTextScript, wsTextKeyboard, wsTextMouse, wsTextSplit;
+
+    // Landscape Full-Screen Hardware Keyboard + Active Gyroscope Views & State
+    private View landscapeDeckOverlay;
+    private LinearLayout landKeyboardRows, landBtnGyroToggle;
+    private ImageView landGyroIcon;
+    private TextView landGyroText, landSensValue, landBtnEditDone;
+    private boolean isLandscapeDeckOpen = false;
+    private boolean landGyroActive = true;
+    private boolean landAutoFreezeOnType = true;
+    private volatile boolean landGyroFrozenNow = false;
+    private float landGyroSensitivity = 1.6f;
+    private boolean landVolMirrorClicks = true;
+    private boolean landFnLayer = false;
+    private boolean landShiftActive = false;
+    private byte landLatchedMod = 0x00;
+    private boolean landEditMode = false;
+    private final Runnable unfreezeLandGyroRunnable = () -> {
+        landGyroFrozenNow = false;
+        updateLandscapeGyroBadge();
+    };
 
     // Manual Keyboard Views
     private TextView kbdSurfaceTitle, kbdModIndicator, kbdStreamTape;
@@ -126,6 +152,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     // Mouse / Trackpad / Gyro Views
     private LinearLayout mouseTabTrackpad, mouseTabGyro;
+    private ImageView mouseTabTrackpadIcon, mouseTabGyroIcon;
     private TextView mouseTabTrackpadText, mouseTabGyroText;
     private View mouseTrackpadSection, mouseGyroSection;
     private TrackpadSurfaceView trackpadSurface, splitTrackpadSurface;
@@ -776,19 +803,26 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         usbSection.setVisibility(mode == MODE_USB ? View.VISIBLE : View.GONE);
 
         LinearLayout[] tabs = {tabWifi, tabBt, tabUsb};
+        ImageView[] icons = {iconTabWifi, iconTabBt, iconTabUsb};
         TextView[] labels = {textTabWifi, textTabBt, textTabUsb};
         for (int i = 0; i < 3; i++) {
             boolean active = i == mode;
             tabs[i].setBackgroundResource(active ? R.drawable.u_bg_active : 0);
-            labels[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
+            int c = getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted);
+            labels[i].setTextColor(c);
+            if (icons[i] != null) icons[i].setColorFilter(c);
         }
 
         if (miniTabWifi != null) {
-            TextView[] miniTabs = {miniTabWifi, miniTabBt, miniTabUsb};
+            LinearLayout[] miniTabs = {miniTabWifi, miniTabBt, miniTabUsb};
+            ImageView[] miniIcons = {miniIconWifi, miniIconBt, miniIconUsb};
+            TextView[] miniTexts = {miniTextWifi, miniTextBt, miniTextUsb};
             for (int i = 0; i < 3; i++) {
                 boolean active = i == mode;
                 miniTabs[i].setBackgroundResource(active ? R.drawable.u_bg_active : 0);
-                miniTabs[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
+                int c = getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted);
+                miniTexts[i].setTextColor(c);
+                miniIcons[i].setColorFilter(c);
             }
         }
 
@@ -2010,9 +2044,16 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (currentWorkspace == WS_MOUSE && isGyroSubMode) {
-            int code = event.getKeyCode();
-            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (isLandscapeDeckOpen && landVolMirrorClicks) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (code == KeyEvent.KEYCODE_VOLUME_UP) sendMouseClickAsync(0x01, "left");
+                    else sendMouseClickAsync(0x02, "right");
+                }
+                return true;
+            }
+            if (currentWorkspace == WS_MOUSE && isGyroSubMode) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN) {
                     if (gyroPresentMode) {
                         if (code == KeyEvent.KEYCODE_VOLUME_UP) {
@@ -2032,6 +2073,15 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             }
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (isLandscapeDeckOpen) {
+            exitLandscapeDeck();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -2073,9 +2123,19 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         workspaceSplit = findViewById(R.id.workspace_split);
         compactTransportBar = findViewById(R.id.compact_transport_bar);
 
+        iconTabWifi = findViewById(R.id.icon_tab_wifi);
+        iconTabBt = findViewById(R.id.icon_tab_bt);
+        iconTabUsb = findViewById(R.id.icon_tab_usb);
+
         miniTabWifi = findViewById(R.id.mini_tab_wifi);
         miniTabBt = findViewById(R.id.mini_tab_bt);
         miniTabUsb = findViewById(R.id.mini_tab_usb);
+        miniIconWifi = findViewById(R.id.mini_icon_wifi);
+        miniIconBt = findViewById(R.id.mini_icon_bt);
+        miniIconUsb = findViewById(R.id.mini_icon_usb);
+        miniTextWifi = findViewById(R.id.mini_text_wifi);
+        miniTextBt = findViewById(R.id.mini_text_bt);
+        miniTextUsb = findViewById(R.id.mini_text_usb);
 
         wsTabScript = findViewById(R.id.ws_tab_script);
         wsTabKeyboard = findViewById(R.id.ws_tab_keyboard);
@@ -2113,6 +2173,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         // Mouse / Trackpad / Gyro views
         mouseTabTrackpad = findViewById(R.id.mouse_tab_trackpad);
         mouseTabGyro = findViewById(R.id.mouse_tab_gyro);
+        mouseTabTrackpadIcon = findViewById(R.id.mouse_tab_trackpad_icon);
+        mouseTabGyroIcon = findViewById(R.id.mouse_tab_gyro_icon);
         mouseTabTrackpadText = findViewById(R.id.mouse_tab_trackpad_text);
         mouseTabGyroText = findViewById(R.id.mouse_tab_gyro_text);
         mouseTrackpadSection = findViewById(R.id.mouse_trackpad_section);
@@ -2180,6 +2242,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
         setupLiveKeyboardWiring();
         setupTrackpadAndGyroWiring();
+        initLandscapeDeck();
         applyHostOsLabels();
         updateNaturalScrollUi();
         setTrackpadGain(1.5f);
@@ -2641,9 +2704,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         mouseGyroSection.setVisibility(gyro ? View.VISIBLE : View.GONE);
 
         mouseTabTrackpad.setBackgroundResource(gyro ? 0 : R.drawable.u_bg_active);
-        mouseTabTrackpadText.setTextColor(getColorCompat(gyro ? R.color.g_text_muted : R.color.g_text_primary));
+        int tpColor = getColorCompat(gyro ? R.color.g_text_muted : R.color.g_text_primary);
+        mouseTabTrackpadText.setTextColor(tpColor);
+        if (mouseTabTrackpadIcon != null) mouseTabTrackpadIcon.setColorFilter(tpColor);
+
         mouseTabGyro.setBackgroundResource(gyro ? R.drawable.u_bg_active : 0);
-        mouseTabGyroText.setTextColor(getColorCompat(gyro ? R.color.g_text_primary : R.color.g_text_muted));
+        int gyColor = getColorCompat(gyro ? R.color.g_text_primary : R.color.g_text_muted);
+        mouseTabGyroText.setTextColor(gyColor);
+        if (mouseTabGyroIcon != null) mouseTabGyroIcon.setColorFilter(gyColor);
 
         if (gyro && currentWorkspace == WS_MOUSE) {
             startGyroSensor();
@@ -2712,7 +2780,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         if (Math.abs(filtYaw) < 0.045f) filtYaw = 0f;
         if (Math.abs(filtPitch) < 0.045f) filtPitch = 0f;
 
-        if (gyroClutchHeld) {
+        // Active steering: either Landscape Deck Gyro (when ON & not auto-frozen) OR Portrait Gyro Clutch
+        boolean landSteer = isLandscapeDeckOpen && landGyroActive && !landGyroFrozenNow;
+        boolean portSteer = !isLandscapeDeckOpen && gyroClutchHeld;
+
+        if (landSteer || portSteer) {
+            float gain = landSteer ? landGyroSensitivity : trackpadGain;
             gyroYawDeg = Math.max(-45f, Math.min(45f, gyroYawDeg + (float) Math.toDegrees(filtYaw * dt)));
             gyroPitchDeg = Math.max(-45f, Math.min(45f, gyroPitchDeg + (float) Math.toDegrees(filtPitch * dt)));
 
@@ -2724,16 +2797,18 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? ticks : -ticks, 0);
                 }
             } else {
-                int dx = Math.round(filtYaw * trackpadGain * 14f);
-                int dy = Math.round(-filtPitch * trackpadGain * 14f);
+                int dx = Math.round(filtYaw * gain * 14f);
+                int dy = Math.round(-filtPitch * gain * 14f);
                 if (dx != 0 || dy != 0) {
                     sendMouseMoveAsync(0, dx, dy, 0, 0);
                 }
             }
         }
 
-        gyroHorizonView.updateAttitude(gyroYawDeg, gyroPitchDeg, gyroClutchHeld);
-        gyroAttitudeReadout.setText(String.format(Locale.US, "Yaw %+.0f° · Pitch %+.0f° · One-Euro", gyroYawDeg, gyroPitchDeg));
+        if (!isLandscapeDeckOpen && gyroHorizonView != null) {
+            gyroHorizonView.updateAttitude(gyroYawDeg, gyroPitchDeg, gyroClutchHeld);
+            gyroAttitudeReadout.setText(String.format(Locale.US, "Yaw %+.0f° · Pitch %+.0f° · One-Euro", gyroYawDeg, gyroPitchDeg));
+        }
     }
 
     @Override
@@ -2793,5 +2868,370 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 networkManager.sendMouseClick(wifiBtn);
             }
         });
+    }
+
+    // ==================== V2.2 FULL-SCREEN LANDSCAPE KEYBOARD + GYROSCOPE + CUSTOM BUILDER ====================
+
+    private static final String PREF_LAND_SENS = "land_gyro_sens";
+    private static final String PREF_LAND_AUTOFREEZE = "land_auto_freeze";
+    private static final String PREF_CUSTOM_KEY_PREFIX = "custom_land_key_";
+
+    private static final String[] LAND_REMAP_PALETTE = {
+            "Esc", "⌘Space", "⌘C", "⌘V", "⌘Tab", "Ctrl+C", "Ctrl+V", "Alt+Tab",
+            "LMB", "RMB", "Mid", "Scroll↑", "Scroll↓", "Play", "Mute", "Vol+", "Vol−",
+            "Br+", "Br−", "Tab", "Del", "Home", "End", "Reset to default"
+    };
+
+    private void initLandscapeDeck() {
+        landscapeDeckOverlay = findViewById(R.id.landscape_deck_overlay);
+        landKeyboardRows = findViewById(R.id.land_keyboard_rows);
+        landBtnGyroToggle = findViewById(R.id.land_btn_gyro_toggle);
+        landGyroIcon = findViewById(R.id.land_gyro_icon);
+        landGyroText = findViewById(R.id.land_gyro_text);
+        landSensValue = findViewById(R.id.land_sens_value);
+        landBtnEditDone = findViewById(R.id.land_btn_edit_done);
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        landGyroSensitivity = prefs.getFloat(PREF_LAND_SENS, 1.6f);
+        landAutoFreezeOnType = prefs.getBoolean(PREF_LAND_AUTOFREEZE, true);
+
+        findViewById(R.id.btn_enter_landscape).setOnClickListener(v -> enterLandscapeDeck());
+        findViewById(R.id.land_btn_exit).setOnClickListener(v -> exitLandscapeDeck());
+        findViewById(R.id.land_btn_lmb).setOnClickListener(v -> {
+            vibrate();
+            sendMouseClickAsync(0x01, "left");
+        });
+        findViewById(R.id.land_btn_rmb).setOnClickListener(v -> {
+            vibrate();
+            sendMouseClickAsync(0x02, "right");
+        });
+
+        landBtnGyroToggle.setOnClickListener(v -> {
+            landGyroActive = !landGyroActive;
+            updateLandscapeGyroBadge();
+            if (landGyroActive) startGyroSensor();
+            else stopGyroSensor();
+        });
+
+        findViewById(R.id.land_sens_minus).setOnClickListener(v -> adjustLandscapeSensitivity(-0.2f));
+        findViewById(R.id.land_sens_plus).setOnClickListener(v -> adjustLandscapeSensitivity(0.2f));
+        landSensValue.setOnClickListener(v -> showLandscapeGyroSettingsDialog());
+
+        findViewById(R.id.land_btn_zero).setOnClickListener(v -> {
+            gyroYawDeg = 0f;
+            gyroPitchDeg = 0f;
+            gyroFilterX.reset();
+            gyroFilterY.reset();
+            showTopToast("Gyro zeroed");
+        });
+
+        landBtnEditDone.setOnClickListener(v -> {
+            landEditMode = false;
+            landBtnEditDone.setVisibility(View.GONE);
+            buildLandscapeKeyboardRows();
+        });
+
+        updateLandscapeSensLabel();
+        updateLandscapeGyroBadge();
+    }
+
+    private void enterLandscapeDeck() {
+        isLandscapeDeckOpen = true;
+        landEditMode = false;
+        landBtnEditDone.setVisibility(View.GONE);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+        landscapeDeckOverlay.setVisibility(View.VISIBLE);
+        buildLandscapeKeyboardRows();
+        updateLandscapeGyroBadge();
+        updateLandscapeSensLabel();
+        if (landGyroActive) startGyroSensor();
+    }
+
+    private void exitLandscapeDeck() {
+        isLandscapeDeckOpen = false;
+        landEditMode = false;
+        mainHandler.removeCallbacks(unfreezeLandGyroRunnable);
+        landscapeDeckOverlay.setVisibility(View.GONE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (!(currentWorkspace == WS_MOUSE && isGyroSubMode)) {
+            stopGyroSensor();
+        }
+    }
+
+    private void adjustLandscapeSensitivity(float delta) {
+        landGyroSensitivity = Math.max(0.5f, Math.min(3.0f, Math.round((landGyroSensitivity + delta) * 10f) / 10f));
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_LAND_SENS, landGyroSensitivity).apply();
+        updateLandscapeSensLabel();
+    }
+
+    private void updateLandscapeSensLabel() {
+        if (landSensValue != null) {
+            landSensValue.setText(String.format(Locale.US, "%.1fx", landGyroSensitivity));
+        }
+    }
+
+    private void updateLandscapeGyroBadge() {
+        if (landBtnGyroToggle == null) return;
+        boolean activeVisual = landGyroActive && !landGyroFrozenNow;
+        landBtnGyroToggle.setBackgroundResource(activeVisual ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_raised);
+        int col = getColorCompat(activeVisual ? R.color.g_accent_ink : R.color.g_text_muted);
+        landGyroIcon.setColorFilter(col);
+        landGyroText.setTextColor(col);
+        if (!landGyroActive) landGyroText.setText("Gyro OFF");
+        else if (landGyroFrozenNow) landGyroText.setText("Paused");
+        else landGyroText.setText("Gyro ON");
+    }
+
+    private void showLandscapeGyroSettingsDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(18);
+        container.setPadding(pad, dp(12), pad, dp(8));
+
+        TextView sensLabel = new TextView(this);
+        sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity: %.1fx", landGyroSensitivity));
+        sensLabel.setTextColor(getColorCompat(R.color.g_text_primary));
+        sensLabel.setTextSize(13f);
+        container.addView(sensLabel);
+
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(25); // 0.5x .. 3.0x in 0.1 steps
+        sb.setProgress(Math.round((landGyroSensitivity - 0.5f) * 10f));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                landGyroSensitivity = 0.5f + (progress * 0.1f);
+                sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity: %.1fx", landGyroSensitivity));
+                updateLandscapeSensLabel();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_LAND_SENS, landGyroSensitivity).apply();
+            }
+        });
+        container.addView(sb);
+
+        String[] items = {
+                "Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"),
+                "Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"),
+                "Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"),
+                "Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"),
+                "Customize keyboard keys (Edit mode)",
+                "Reset custom keyboard to default"
+        };
+
+        new AlertDialog.Builder(this)
+                .setTitle("Landscape Gyro & Keyboard")
+                .setView(container)
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        landAutoFreezeOnType = !landAutoFreezeOnType;
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_AUTOFREEZE, landAutoFreezeOnType).apply();
+                        showTopToast(landAutoFreezeOnType ? "Auto-freeze ON (350ms)" : "Gyro stays live while typing");
+                    } else if (which == 1) {
+                        gyroTiltScroll = !gyroTiltScroll;
+                        showTopToast(gyroTiltScroll ? "Tilt scroll ON" : "Tilt scroll OFF");
+                    } else if (which == 2) {
+                        gyroInvertY = !gyroInvertY;
+                        showTopToast(gyroInvertY ? "Invert Y ON" : "Invert Y OFF");
+                    } else if (which == 3) {
+                        landVolMirrorClicks = !landVolMirrorClicks;
+                        showTopToast(landVolMirrorClicks ? "Volume keys = L/R click" : "Volume keys normal");
+                    } else if (which == 4) {
+                        landEditMode = true;
+                        landBtnEditDone.setVisibility(View.VISIBLE);
+                        buildLandscapeKeyboardRows();
+                        showTopToast("Tap any key to remap it");
+                    } else if (which == 5) {
+                        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                        SharedPreferences.Editor ed = prefs.edit();
+                        for (String k : prefs.getAll().keySet()) {
+                            if (k.startsWith(PREF_CUSTOM_KEY_PREFIX)) ed.remove(k);
+                        }
+                        ed.apply();
+                        buildLandscapeKeyboardRows();
+                        showTopToast("Custom keys reset");
+                    }
+                })
+                .setPositiveButton("Done", null)
+                .show();
+    }
+
+    private void buildLandscapeKeyboardRows() {
+        if (landKeyboardRows == null) return;
+        landKeyboardRows.removeAllViews();
+
+        String[][] rows = new String[][]{
+                landFnLayer
+                        ? new String[]{"Esc", "Br−", "Br+", "MC", "Prev", "Play", "Next", "Mute", "Vol−", "Vol+", "F11", "F12", "Del"}
+                        : new String[]{"Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"},
+                new String[]{"Tab", "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "[", "]", "\\"},
+                new String[]{"Caps", "a", "s", "d", "f", "g", "h", "j", "k", "l", ";", "'", "Return"},
+                new String[]{"Shift", "z", "x", "c", "v", "b", "n", "m", ",", ".", "/", "↑", "Shift"},
+                isMacHost
+                        ? new String[]{"fn", "⌃ Ctrl", "⌥ Opt", "⌘ Cmd", "Space", "⌘ Cmd", "⌥ Opt", "←", "↓", "→"}
+                        : new String[]{"Ctrl", "Win", "Alt", "Space", "Alt", "Fn", "←", "↓", "→"}
+        };
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int gap = dp(4);
+
+        for (int r = 0; r < rows.length; r++) {
+            LinearLayout rowLayout = new LinearLayout(this);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+            if (r > 0) rowParams.topMargin = gap;
+            rowLayout.setLayoutParams(rowParams);
+
+            for (int c = 0; c < rows[r].length; c++) {
+                final int rowIdx = r + 1;
+                final int colIdx = c;
+                String baseKey = rows[r][c];
+                String customKey = prefs.getString(PREF_CUSTOM_KEY_PREFIX + rowIdx + "_" + colIdx, null);
+                final String label = (customKey != null) ? customKey : baseKey;
+
+                float weight = 1f;
+                if ("Space".equals(baseKey)) weight = 4.4f;
+                else if ("Bksp".equals(baseKey) || "Return".equals(baseKey)) weight = 1.7f;
+                else if ("Tab".equals(baseKey) || "Caps".equals(baseKey) || "Shift".equals(baseKey)) weight = 1.45f;
+                else if ("⌘ Cmd".equals(baseKey)) weight = 1.25f;
+
+                TextView tv = new TextView(this);
+                LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
+                if (c > 0) kp.leftMargin = gap;
+                tv.setLayoutParams(kp);
+                tv.setGravity(Gravity.CENTER);
+                tv.setSingleLine(true);
+                tv.setTextSize(11f);
+                tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+
+                String display = (!landFnLayer && landShiftActive && label.length() == 1 && Character.isLetter(label.charAt(0)))
+                        ? label.toUpperCase(Locale.US) : label;
+                tv.setText(display);
+
+                boolean isLatched = (landFnLayer && ("fn".equals(label) || "Fn".equals(label)))
+                        || (landShiftActive && "Shift".equals(label))
+                        || (landLatchedMod == 0x08 && ("⌘ Cmd".equals(label) || "Win".equals(label)))
+                        || (landLatchedMod == 0x04 && ("⌥ Opt".equals(label) || "Alt".equals(label)))
+                        || (landLatchedMod == 0x01 && ("⌃ Ctrl".equals(label) || "Ctrl".equals(label)))
+                        || (customKey != null)
+                        || landEditMode;
+
+                if ("Return".equals(label) && !landEditMode) {
+                    tv.setBackgroundResource(R.drawable.u_btn_primary_sm);
+                    tv.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+                } else if (isLatched) {
+                    tv.setBackgroundResource(R.drawable.u_bg_keycap_latched);
+                    tv.setTextColor(getColorCompat(R.color.g_accent_ink));
+                } else {
+                    tv.setBackgroundResource(R.drawable.u_bg_keycap);
+                    tv.setTextColor(getColorCompat(R.color.g_text_primary));
+                }
+
+                tv.setClickable(true);
+                tv.setFocusable(true);
+                tv.setOnClickListener(v -> {
+                    if (landEditMode) {
+                        showCustomKeyRemapDialog(rowIdx, colIdx, label);
+                    } else {
+                        handleLandscapeKeyPress(label);
+                    }
+                });
+                rowLayout.addView(tv);
+            }
+            landKeyboardRows.addView(rowLayout);
+        }
+    }
+
+    private void showCustomKeyRemapDialog(int rowIdx, int colIdx, String currentLabel) {
+        new AlertDialog.Builder(this)
+                .setTitle("Remap key (Row " + rowIdx + " #" + (colIdx + 1) + ": " + currentLabel + ")")
+                .setItems(LAND_REMAP_PALETTE, (d, which) -> {
+                    SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+                    String prefKey = PREF_CUSTOM_KEY_PREFIX + rowIdx + "_" + colIdx;
+                    if (which == LAND_REMAP_PALETTE.length - 1) {
+                        ed.remove(prefKey).apply();
+                    } else {
+                        ed.putString(prefKey, LAND_REMAP_PALETTE[which]).apply();
+                    }
+                    buildLandscapeKeyboardRows();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void handleLandscapeKeyPress(String k) {
+        if (landAutoFreezeOnType && landGyroActive) {
+            landGyroFrozenNow = true;
+            updateLandscapeGyroBadge();
+            mainHandler.removeCallbacks(unfreezeLandGyroRunnable);
+            mainHandler.postDelayed(unfreezeLandGyroRunnable, 350);
+        }
+
+        if ("fn".equals(k) || "Fn".equals(k)) { landFnLayer = !landFnLayer; buildLandscapeKeyboardRows(); return; }
+        if ("Shift".equals(k)) { landShiftActive = !landShiftActive; buildLandscapeKeyboardRows(); return; }
+        if ("⌘ Cmd".equals(k) || "Win".equals(k)) { landLatchedMod = (landLatchedMod == 0x08) ? 0x00 : (byte) 0x08; buildLandscapeKeyboardRows(); return; }
+        if ("⌥ Opt".equals(k) || "Alt".equals(k)) { landLatchedMod = (landLatchedMod == 0x04) ? 0x00 : (byte) 0x04; buildLandscapeKeyboardRows(); return; }
+        if ("⌃ Ctrl".equals(k) || "Ctrl".equals(k)) { landLatchedMod = (landLatchedMod == 0x01) ? 0x00 : (byte) 0x01; buildLandscapeKeyboardRows(); return; }
+
+        byte mod = (byte) (landLatchedMod | (landShiftActive ? 0x02 : 0x00));
+        switch (k) {
+            case "Esc": sendLiveSpecialKey("Esc", mod, (byte) 0x29, "ESC"); break;
+            case "Tab": sendLiveSpecialKey("Tab", mod, (byte) 0x2B, "TAB"); break;
+            case "Bksp": sendLiveSpecialKey("Bksp", mod, (byte) 0x2A, "BKSP"); break;
+            case "Del": sendLiveSpecialKey("Del", mod, (byte) 0x4C, "DEL"); break;
+            case "Return": sendLiveSpecialKey("Return", mod, (byte) 0x28, "ENTER"); break;
+            case "Space": sendLiveSpecialKey("Space", mod, (byte) 0x2C, " "); break;
+            case "Caps": sendLiveSpecialKey("Caps", (byte) 0x00, (byte) 0x39, "ESC"); break;
+            case "Home": sendLiveSpecialKey("Home", mod, (byte) 0x4A, "HOME"); break;
+            case "End": sendLiveSpecialKey("End", mod, (byte) 0x4D, "END"); break;
+            case "↑": sendLiveSpecialKey("Up", mod, (byte) 0x52, "UP"); break;
+            case "↓": sendLiveSpecialKey("Down", mod, (byte) 0x51, "DOWN"); break;
+            case "←": sendLiveSpecialKey("Left", mod, (byte) 0x50, "LEFT"); break;
+            case "→": sendLiveSpecialKey("Right", mod, (byte) 0x4F, "RIGHT"); break;
+            case "MC": sendLiveSpecialKey("Mission Ctrl", (byte) 0x01, (byte) 0x52, "MISSION_CTRL"); break;
+            case "⌘Space": sendLiveSpecialKey("⌘Space", (byte) 0x08, (byte) 0x2C, "CMD_SPACE"); break;
+            case "⌘C": sendLiveSpecialKey("⌘C", (byte) 0x08, (byte) 0x06, "CMD_C"); break;
+            case "⌘V": sendLiveSpecialKey("⌘V", (byte) 0x08, (byte) 0x19, "CMD_V"); break;
+            case "⌘Tab": sendLiveSpecialKey("⌘Tab", (byte) 0x08, (byte) 0x2B, "CMD_TAB"); break;
+            case "Ctrl+C": sendLiveSpecialKey("Ctrl+C", (byte) 0x01, (byte) 0x06, "CTRL_C"); break;
+            case "Ctrl+V": sendLiveSpecialKey("Ctrl+V", (byte) 0x01, (byte) 0x19, "CTRL_V"); break;
+            case "Alt+Tab": sendLiveSpecialKey("Alt+Tab", (byte) 0x04, (byte) 0x2B, "ALT_TAB"); break;
+            case "LMB": sendMouseClickAsync(0x01, "left"); break;
+            case "RMB": sendMouseClickAsync(0x02, "right"); break;
+            case "Mid": sendMouseClickAsync(0x04, "middle"); break;
+            case "Scroll↑": sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? -2 : 2, 0); break;
+            case "Scroll↓": sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? 2 : -2, 0); break;
+            case "Prev": sendConsumerAction("Prev", 0x00B6, "MEDIA_PREV"); break;
+            case "Play": sendConsumerAction("Play", 0x00CD, "MEDIA_PLAY"); break;
+            case "Next": sendConsumerAction("Next", 0x00B5, "MEDIA_NEXT"); break;
+            case "Mute": sendConsumerAction("Mute", 0x00E2, "VOL_MUTE"); break;
+            case "Vol−": sendConsumerAction("Vol-", 0x00EA, "VOL_DOWN"); break;
+            case "Vol+": sendConsumerAction("Vol+", 0x00E9, "VOL_UP"); break;
+            case "Br−": sendConsumerAction("Br-", 0x0070, "BRIGHT_DOWN"); break;
+            case "Br+": sendConsumerAction("Br+", 0x006F, "BRIGHT_UP"); break;
+            case "F11": sendLiveSpecialKey("F11", mod, (byte) 0x44, "F11"); break;
+            case "F12": sendLiveSpecialKey("F12", mod, (byte) 0x45, "F12"); break;
+            default:
+                if (k.length() == 1) {
+                    final char ch = landShiftActive ? Character.toUpperCase(k.charAt(0)) : k.charAt(0);
+                    final byte extraMod = landLatchedMod;
+                    liveInputExecutor.execute(() -> sendLiveCharBlocking(ch, extraMod));
+                }
+                break;
+        }
+
+        if (landShiftActive || landLatchedMod != 0x00) {
+            landShiftActive = false;
+            landLatchedMod = 0x00;
+            buildLandscapeKeyboardRows();
+        }
     }
 }

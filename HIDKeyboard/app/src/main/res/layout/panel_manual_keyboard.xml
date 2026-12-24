@@ -36,10 +36,39 @@
                 android:id="@+id/kbd_mod_indicator"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:text="8ms smooth"
                 android:textColor="@color/g_accent_ink"
                 android:textSize="11sp"
                 android:fontFamily="monospace" />
+
+            <LinearLayout
+                android:id="@+id/btn_enter_landscape"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:background="@drawable/u_bg_keycap_latched"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_u_expand"
+                    android:tint="@color/g_accent_ink" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Landscape"
+                    android:textColor="@color/g_accent_ink"
+                    android:textSize="11sp"
+                    android:fontFamily="sans-serif-medium" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Live Stream Tape -->
