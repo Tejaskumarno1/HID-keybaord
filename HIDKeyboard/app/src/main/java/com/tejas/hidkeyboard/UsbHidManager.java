@@ -254,6 +254,12 @@ public class UsbHidManager {
         }
     }
 
+    private volatile long keyPressReleaseGapMs = 8;
+
+    public void setPressReleaseGapMs(long ms) {
+        this.keyPressReleaseGapMs = Math.max(4, Math.min(40, ms));
+    }
+
     /**
      * Send an arbitrary 8-byte HID key press + release via USB /dev/hidg0.
      */
@@ -264,7 +270,7 @@ public class UsbHidManager {
             if (hidOutputStream != null) {
                 hidOutputStream.write(pressReport);
                 hidOutputStream.flush();
-                Thread.sleep(8);
+                Thread.sleep(keyPressReleaseGapMs);
                 hidOutputStream.write(releaseReport);
                 hidOutputStream.flush();
                 return true;
@@ -281,6 +287,10 @@ public class UsbHidManager {
      * Send a single key press + release for a character via USB HID.
      */
     public boolean sendKey(char c) {
+        return sendKeyWithModifier(c, (byte) 0x00);
+    }
+
+    public boolean sendKeyWithModifier(char c, byte extraModifier) {
         KeyboardTranslator.KeyReport keyReport = KeyboardTranslator.getKeyReport(c);
         if (keyReport == null) {
             Log.w(TAG, "No mapping for character: " + c);
@@ -288,19 +298,18 @@ public class UsbHidManager {
         }
 
         try {
-            byte[] pressReport = KeyboardTranslator.buildReport(keyReport.modifier, keyReport.keyCode);
+            byte combinedMod = (byte) (keyReport.modifier | extraModifier);
+            byte[] pressReport = KeyboardTranslator.buildReport(combinedMod, keyReport.keyCode);
             byte[] releaseReport = KeyboardTranslator.buildEmptyReport();
 
             if (hidOutputStream != null) {
-                // Direct write (if we have permissions)
                 hidOutputStream.write(pressReport);
                 hidOutputStream.flush();
-                Thread.sleep(8);
+                Thread.sleep(keyPressReleaseGapMs);
                 hidOutputStream.write(releaseReport);
                 hidOutputStream.flush();
                 return true;
             } else {
-                // Write via root
                 return sendKeyViaRoot(pressReport, releaseReport);
             }
         } catch (Exception e) {

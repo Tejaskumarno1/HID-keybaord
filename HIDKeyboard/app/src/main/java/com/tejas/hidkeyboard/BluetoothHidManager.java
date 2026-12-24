@@ -31,18 +31,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class BluetoothHidManager {
 
     private static final String TAG = "BluetoothHidManager";
-    private static final long KEY_PRESS_RELEASE_GAP_MS = 25; // Min gap between press and release
+    private volatile long keyPressReleaseGapMs = 8; // Configurable: 8ms fast, 16ms std, 25ms BlueZ
 
-    // Standard boot keyboard HID Descriptor with LED output report
-    // This maximizes compatibility with Linux/BlueZ and older Bluetooth stacks.
+    // 3-Report Composite HID Descriptor:
+    //   Report ID 1: 8-byte Boot Keyboard (Windows, Linux, macOS / MacBook)
+    //   Report ID 2: 5-byte Relative Mouse (buttons + X + Y + Vertical Wheel + Horizontal Pan)
+    //   Report ID 3: 2-byte Consumer Control (Volume, Mute, Play/Pause, Next/Prev, Brightness)
     private static final byte[] HID_DESCRIPTOR = new byte[]{
+            // === Report ID 1: Keyboard ===
             0x05, 0x01,           // Usage Page (Generic Desktop)
             0x09, 0x06,           // Usage (Keyboard)
             (byte) 0xA1, 0x01,    // Collection (Application)
-            
             (byte) 0x85, 0x01,    //   Report ID (1)
-            
-            // Modifier keys (byte 0): 8 bits for Ctrl/Shift/Alt/GUI
             0x05, 0x07,           //   Usage Page (Key Codes)
             0x19, (byte) 0xE0,    //   Usage Minimum (Left Control = 224)
             0x29, (byte) 0xE7,    //   Usage Maximum (Right GUI = 231)
@@ -51,13 +51,9 @@ public class BluetoothHidManager {
             0x75, 0x01,           //   Report Size (1)
             (byte) 0x95, 0x08,    //   Report Count (8)
             (byte) 0x81, 0x02,    //   Input (Data, Variable, Absolute)
-
-            // Reserved byte (byte 1)
             (byte) 0x95, 0x01,    //   Report Count (1)
             0x75, 0x08,           //   Report Size (8)
             (byte) 0x81, 0x01,    //   Input (Constant)
-
-            // Key array (bytes 2-7): up to 6 simultaneous keys
             (byte) 0x95, 0x06,    //   Report Count (6)
             0x75, 0x08,           //   Report Size (8)
             0x15, 0x00,           //   Logical Minimum (0)
@@ -66,7 +62,57 @@ public class BluetoothHidManager {
             0x19, 0x00,           //   Usage Minimum (0)
             0x29, 0x65,           //   Usage Maximum (101)
             (byte) 0x81, 0x00,    //   Input (Data, Array)
+            (byte) 0xC0,          // End Collection
 
+            // === Report ID 2: Relative Mouse + V/H Scroll ===
+            0x05, 0x01,           // Usage Page (Generic Desktop)
+            0x09, 0x02,           // Usage (Mouse)
+            (byte) 0xA1, 0x01,    // Collection (Application)
+            0x09, 0x01,           //   Usage (Pointer)
+            (byte) 0xA1, 0x00,    //   Collection (Physical)
+            (byte) 0x85, 0x02,    //     Report ID (2)
+            0x05, 0x09,           //     Usage Page (Buttons)
+            0x19, 0x01,           //     Usage Minimum (Button 1)
+            0x29, 0x05,           //     Usage Maximum (Button 5)
+            0x15, 0x00,           //     Logical Minimum (0)
+            0x25, 0x01,           //     Logical Maximum (1)
+            (byte) 0x95, 0x05,    //     Report Count (5)
+            0x75, 0x01,           //     Report Size (1)
+            (byte) 0x81, 0x02,    //     Input (Data, Variable, Absolute)
+            (byte) 0x95, 0x01,    //     Report Count (1)
+            0x75, 0x03,           //     Report Size (3)
+            (byte) 0x81, 0x01,    //     Input (Constant)
+            0x05, 0x01,           //     Usage Page (Generic Desktop)
+            0x09, 0x30,           //     Usage (X)
+            0x09, 0x31,           //     Usage (Y)
+            0x09, 0x38,           //     Usage (Wheel)
+            0x15, (byte) 0x81,    //     Logical Minimum (-127)
+            0x25, 0x7F,           //     Logical Maximum (127)
+            0x75, 0x08,           //     Report Size (8)
+            (byte) 0x95, 0x03,    //     Report Count (3)
+            (byte) 0x81, 0x06,    //     Input (Data, Variable, Relative)
+            0x05, 0x0C,           //     Usage Page (Consumer)
+            0x0A, 0x38, 0x02,     //     Usage (AC Pan - Horizontal Scroll)
+            0x15, (byte) 0x81,    //     Logical Minimum (-127)
+            0x25, 0x7F,           //     Logical Maximum (127)
+            0x75, 0x08,           //     Report Size (8)
+            (byte) 0x95, 0x01,    //     Report Count (1)
+            (byte) 0x81, 0x06,    //     Input (Data, Variable, Relative)
+            (byte) 0xC0,          //   End Collection
+            (byte) 0xC0,          // End Collection
+
+            // === Report ID 3: Consumer Control (Media & Brightness) ===
+            0x05, 0x0C,           // Usage Page (Consumer)
+            0x09, 0x01,           // Usage (Consumer Control)
+            (byte) 0xA1, 0x01,    // Collection (Application)
+            (byte) 0x85, 0x03,    //   Report ID (3)
+            0x19, 0x00,           //   Usage Minimum (0)
+            0x2A, (byte) 0xFF, 0x03, // Usage Maximum (0x03FF)
+            0x15, 0x00,           //   Logical Minimum (0)
+            0x26, (byte) 0xFF, 0x03, // Logical Maximum (0x03FF)
+            (byte) 0x95, 0x01,    //   Report Count (1)
+            0x75, 0x10,           //   Report Size (16)
+            (byte) 0x81, 0x00,    //   Input (Data, Array)
             (byte) 0xC0           // End Collection
     };
 
@@ -209,9 +255,9 @@ public class BluetoothHidManager {
 
         BluetoothHidDeviceAppSdpSettings sdpSettings = new BluetoothHidDeviceAppSdpSettings(
                 "HID Keyboard",
-                "Bluetooth HID Keyboard Typer",
+                "Composite HID Keyboard, Mouse & Media",
                 "Android",
-                BluetoothHidDevice.SUBCLASS1_KEYBOARD,
+                BluetoothHidDevice.SUBCLASS1_COMBO,
                 HID_DESCRIPTOR
         );
 
@@ -452,7 +498,19 @@ public class BluetoothHidManager {
      * IMPORTANT: The key release is in a finally block to guarantee
      * we never leave a key "stuck" on the host even if interrupted.
      */
+    public void setPressReleaseGapMs(long ms) {
+        this.keyPressReleaseGapMs = Math.max(4, Math.min(40, ms));
+    }
+
+    public long getPressReleaseGapMs() {
+        return keyPressReleaseGapMs;
+    }
+
     public boolean sendKey(char c) {
+        return sendKeyWithModifier(c, (byte) 0x00);
+    }
+
+    public boolean sendKeyWithModifier(char c, byte extraModifier) {
         final BluetoothHidDevice hid = hidDevice;
         final BluetoothDevice device = connectedDevice;
 
@@ -469,19 +527,15 @@ public class BluetoothHidManager {
 
         boolean sent = false;
         try {
-            // Key press
-            byte[] pressReport = KeyboardTranslator.buildReport(keyReport.modifier, keyReport.keyCode);
+            byte combinedMod = (byte) (keyReport.modifier | extraModifier);
+            byte[] pressReport = KeyboardTranslator.buildReport(combinedMod, keyReport.keyCode);
             sent = hid.sendReport(device, 1, pressReport);
-
-            // Gap between press and release — too short and hosts drop the event
-            Thread.sleep(KEY_PRESS_RELEASE_GAP_MS);
-
+            Thread.sleep(keyPressReleaseGapMs);
         } catch (SecurityException e) {
             Log.e(TAG, "SecurityException sending key press", e);
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt(); // Restore interrupt flag
+            Thread.currentThread().interrupt();
         } finally {
-            // ALWAYS release the key, even if interrupted or exception thrown
             try {
                 hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
             } catch (SecurityException e) {
@@ -493,7 +547,7 @@ public class BluetoothHidManager {
     }
 
     /**
-     * Send an arbitrary 8-byte HID key press + release (e.g., Esc, Tab, Enter, Ctrl+C, GUI).
+     * Send an arbitrary 8-byte HID key press + release (e.g., Esc, Tab, Enter, Ctrl+C, Cmd+Space).
      */
     public boolean sendRawHidKey(byte modifier, byte keyCode) {
         final BluetoothHidDevice hid = hidDevice;
@@ -505,7 +559,7 @@ public class BluetoothHidManager {
         try {
             byte[] pressReport = KeyboardTranslator.buildReport(modifier, keyCode);
             sent = hid.sendReport(device, 1, pressReport);
-            Thread.sleep(KEY_PRESS_RELEASE_GAP_MS);
+            Thread.sleep(keyPressReleaseGapMs);
         } catch (SecurityException e) {
             Log.e(TAG, "SecurityException sending raw HID key", e);
         } catch (InterruptedException e) {
@@ -521,15 +575,74 @@ public class BluetoothHidManager {
     }
 
     /**
-     * Send a release-all-keys report. Call this when stopping typing
-     * to make sure no keys are stuck.
+     * Send a 5-byte relative mouse report (Report ID 2).
+     * buttons: bit0=Left, bit1=Right, bit2=Middle.
+     */
+    public boolean sendMouseReport(int buttons, int dx, int dy, int wheelV, int wheelH) {
+        final BluetoothHidDevice hid = hidDevice;
+        final BluetoothDevice device = connectedDevice;
+        if (hid == null || device == null) return false;
+        byte[] report = new byte[]{
+                (byte) (buttons & 0x1F),
+                (byte) Math.max(-127, Math.min(127, dx)),
+                (byte) Math.max(-127, Math.min(127, dy)),
+                (byte) Math.max(-127, Math.min(127, wheelV)),
+                (byte) Math.max(-127, Math.min(127, wheelH))
+        };
+        try {
+            return hid.sendReport(device, 2, report);
+        } catch (SecurityException e) {
+            Log.e(TAG, "SecurityException sending mouse report", e);
+            return false;
+        }
+    }
+
+    public boolean sendMouseClick(int buttonMask) {
+        if (!sendMouseReport(buttonMask, 0, 0, 0, 0)) return false;
+        try {
+            Thread.sleep(12);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return sendMouseReport(0, 0, 0, 0, 0);
+    }
+
+    /**
+     * Send a 16-bit Consumer Control usage (Report ID 3) for MacBook/Windows media & brightness keys.
+     */
+    public boolean sendConsumerKey(int usage16) {
+        final BluetoothHidDevice hid = hidDevice;
+        final BluetoothDevice device = connectedDevice;
+        if (hid == null || device == null) return false;
+        byte[] press = new byte[]{(byte) (usage16 & 0xFF), (byte) ((usage16 >> 8) & 0xFF)};
+        byte[] release = new byte[]{0x00, 0x00};
+        boolean sent = false;
+        try {
+            sent = hid.sendReport(device, 3, press);
+            Thread.sleep(14);
+        } catch (SecurityException e) {
+            Log.e(TAG, "SecurityException sending consumer key", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            try {
+                hid.sendReport(device, 3, release);
+            } catch (SecurityException ignored) {}
+        }
+        return sent;
+    }
+
+    /**
+     * Send a release-all-keys report across Keyboard (ID 1), Mouse (ID 2), and Consumer (ID 3).
      */
     public void releaseAllKeys() {
         final BluetoothHidDevice hid = hidDevice;
         final BluetoothDevice device = connectedDevice;
         if (hid != null && device != null) {
             try {
-                hid.sendReport(device, 0, KeyboardTranslator.buildEmptyReport());
+                hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
+                hid.sendReport(device, 2, new byte[]{0, 0, 0, 0, 0});
+                hid.sendReport(device, 3, new byte[]{0, 0});
             } catch (SecurityException e) {
                 Log.e(TAG, "Failed to release all keys", e);
             }

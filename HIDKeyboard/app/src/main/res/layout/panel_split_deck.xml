@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/workspace_split"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <!-- Upper Trackpad Card -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/u_bg_card">
+
+        <com.tejas.hidkeyboard.TrackpadSurfaceView
+            android:id="@+id/split_trackpad_surface"
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:layout_marginBottom="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/split_btn_left"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Left click"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_btn_right"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:gravity="center"
+                android:text="Right click"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Lower Live Keyboard + Core Keys (Esc / Tab / Bksp / Return + Modifiers) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/u_bg_card">
+
+        <EditText
+            android:id="@+id/split_live_input"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:layout_marginBottom="8dp"
+            android:hint="Type live while navigating..."
+            android:textColor="@color/g_text_primary"
+            android:textColorHint="@color/g_text_muted"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:inputType="textVisiblePassword|textNoSuggestions"
+            android:imeOptions="actionSend|flagNoExtractUi"
+            android:singleLine="true"
+            android:background="@drawable/u_bg_raised" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:id="@+id/split_key_esc"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Esc"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_key_tab"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Tab"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_key_bksp"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Bksp"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_key_enter"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1.2"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Return"
+                android:textColor="@color/g_btn_primary_text"
+                android:textSize="11sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_btn_primary_sm"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/split_arrow_left"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="←"
+                android:textColor="@color/g_text_primary"
+                android:textSize="14sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_arrow_up"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="↑"
+                android:textColor="@color/g_text_primary"
+                android:textSize="14sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_arrow_down"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="↓"
+                android:textColor="@color/g_text_primary"
+                android:textSize="14sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/split_arrow_right"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="→"
+                android:textColor="@color/g_text_primary"
+                android:textSize="14sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

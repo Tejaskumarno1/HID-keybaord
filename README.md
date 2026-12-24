@@ -1,132 +1,87 @@
 # HID Keyboard
 
-Turn your Android phone into a hardware-grade **Bluetooth HID**, **WiFi LAN**, and **USB HID** keystroke bridge for any laptop, desktop, server, or BIOS/UEFI terminal.
+Turn your Android phone into a hardware-grade **Bluetooth Composite HID**, **WiFi LAN**, and **USB HID** keyboard, multi-touch trackpad, and gyroscope air-mouse for **macOS / MacBook**, **Windows**, and **Linux**.
 
-Built with a **Graphite & Signal Amber** bench-instrument interface that **automatically follows your phone's system Light / Dark theme** (with optional manual override in Speed Dial).
+Built with a **Graphite & Signal Amber** bench-instrument interface that **automatically follows your phone's system Light / Dark theme** (`MODE_NIGHT_FOLLOW_SYSTEM`).
 
 ---
 
 ## Screenshots
 
-| Dark Mode (Bluetooth HID & Velocity Gauge) | Light Mode (Follows Phone Theme) |
+| Dark Mode (Home Hub & Velocity Gauge) | Light Mode (Follows Phone Theme) |
 | :---: | :---: |
-| <img src="docs/screenshots/app-dark-main.png" width="270" alt="HID Keyboard Dark Mode" /> | <img src="docs/screenshots/app-light-main.png" width="270" alt="HID Keyboard Light Mode" /> |
+| <img src="docs/screenshots/app-dark-main.png" width="260" alt="HID Keyboard Dark Mode" /> | <img src="docs/screenshots/app-light-main.png" width="260" alt="HID Keyboard Light Mode" /> |
 
-| WiFi LAN Mode (Port 7654) | Speed Dial & Quick Actions |
+| Manual Live Keyboard (macOS / Win) | Multi-Touch Trackpad & Gestures |
 | :---: | :---: |
-| <img src="docs/screenshots/app-dark-wifi.png" width="270" alt="HID Keyboard WiFi Mode" /> | <img src="docs/screenshots/app-dark-speed-dial.png" width="270" alt="HID Keyboard Speed Dial" /> |
+| <img src="docs/screenshots/app-dark-keyboard.png" width="260" alt="Manual Live Keyboard" /> | <img src="docs/screenshots/app-dark-trackpad.png" width="260" alt="Multi-Touch Trackpad" /> |
+
+| Gyroscope Air-Mouse (One-Euro Filter) | Split-Deck (Trackpad + Live Keys) |
+| :---: | :---: |
+| <img src="docs/screenshots/app-dark-gyro.png" width="260" alt="Gyroscope Air-Mouse" /> | <img src="docs/screenshots/app-dark-split.png" width="260" alt="Split-Deck Hybrid" /> |
 
 ---
 
 ## Download
 
-Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejaskumarno1/HID-keybaord/releases) (APKs are intentionally excluded from the Git source tree).
+Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejaskumarno1/HID-keybaord/releases) (APKs are excluded from the Git source tree).
 
 1. Open the [latest release](https://github.com/Tejaskumarno1/HID-keybaord/releases/latest).
-2. Download `HIDKeyboard-v2.0.apk` onto your Android device (Android 9+).
+2. Download `HIDKeyboard-v2.1.apk` onto your Android device (Android 9+).
 3. Install the APK (allow installation from unknown sources if prompted).
 
 ---
 
 ## Transport Modes
 
-| Mode | Root Required? | Companion App Needed? | Best For |
+| Mode | Root Required? | Companion App Needed? | Capabilities |
 | :--- | :---: | :---: | :--- |
-| **Bluetooth HID** | No | No | Zero-install hardware keyboard emulation on Windows, macOS, Linux, tablets, and smart TVs |
-| **WiFi LAN** | No | Yes (`server.py`) | High-speed, reliable script/text pasting on the same local network over `TCP_NODELAY` (port `7654`) |
+| **Bluetooth HID** | No | No | 3-Report Composite HID: Keyboard (ID 1) + Relative Mouse/Wheel (ID 2) + Media/Brightness Consumer Control (ID 3) |
+| **WiFi LAN** | No | Yes (`server.py`) | Low-latency `TCP_NODELAY` (port `7654`) streaming Keyboard, Sticky Modifiers, Mac/Win Shortcuts, Trackpad, Gyro Mouse, and Media Keys |
 | **USB HID** | Yes | No | Direct kernel USB gadget (`/dev/hidg0`) typing into BIOS/UEFI, recovery shells, and air-gapped machines |
 
 ---
 
-## Key Features
+## Key Features (v2.1)
 
-- **Automatic System Theme**: Uses `AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM` to switch automatically between **Graphite Light** and **Graphite Dark** when your phone's system theme changes. You can also cycle `System -> Dark -> Light` from **Speed Dial** or by long-pressing the app title.
-- **Multi-Device Bluetooth Hub**: Switch between paired hosts in one tap, trigger a 120-second discoverable window (`Pair new (120s)`), and recover dropped L2CAP connections inline.
-- **Typing Velocity Instrument**: Real-time radial gauge (CPS / WPM / ETA), `-5ms` / `+5ms` fine steppers, 4 cadence zones (**Turbo** 5–20ms, **Fast** 25–45ms, **Human** 50–95ms, **BIOS** 100ms+), and a continuous delay slider.
-- **Payload & Hardware Keycaps**: Paste from clipboard, expand to view quick snippets and molded instant keycaps (`Esc`, `Tab`, `Enter`, `Ctrl+C`, `GUI`), arm a `0s / 3s / 5s` focus countdown, and pause/resume or emergency-release all stuck keys.
-- **Speed Dial & Diagnostics Log**: Quick-switch hosts, paste-and-type, send `Enter`, release all keys, and inspect filterable transport logs (`All`, `Link`, `BT`, `Err`).
+- **Automatic System Theme**: Follows your phone's Light / Dark setting automatically (`MODE_NIGHT_FOLLOW_SYSTEM`), with optional manual cycle in **Speed Dial**.
+- **Per-Host macOS / MacBook & Windows / Linux Keymaps**: Tap the header `macOS` / `Win/Lin` pill to switch keymaps (remembered automatically per paired Bluetooth host or WiFi IP).
+- **Manual Live Keyboard & 8ms Smooth Queue**: Real-time IME pass-through bypassing Android spellcheck lag, configurable `8ms / 16ms / 25ms` HID hold gap, sticky/latching modifiers (`⌘ Cmd / ⌥ Opt / ⌃ Ctrl / ⇧ Shift` or `Ctrl / Alt / Shift / Win`), MacBook media/brightness row (`Prev / Play / Next / Br− / Br+ / Mute / Vol− / Vol+`), and 30 Hz hold-to-repeat arrows & Backspace.
+- **Multi-Touch Trackpad**: Calibrated dot-grid surface with 1-finger move/tap-click, 2-finger right-click, 2-finger vertical & horizontal scroll (with **Natural Scroll** toggle), 2-finger **Pinch-to-Zoom**, OS gesture shortcuts (`Mission Ctrl / Desk ← / Desk → / Spotlight` or `Task View / Start`), vertical scroll strip, and `Left / Mid / Drag Lock / Right` buttons.
+- **Gyroscope Air-Mouse**: Calibrated Pitch/Yaw horizon reticle with **One-Euro adaptive smoothing filter**, **Hold-to-Steer** clutch (zero drift), `Zero` recenter, `Invert Y`, `Tilt scroll`, and **Presentation Slides mode** (Volume Up/Down = Next/Prev slide or Left/Right click).
+- **Split-Deck Hybrid**: Simultaneous upper trackpad + lower live keyboard with `Esc / Tab / Bksp / Return` and arrow cluster.
+- **Script Auto-Typer & Velocity Gauge**: Paste scripts, tune typing cadence (`Turbo / Fast / Human / BIOS`) on the radial CPS/WPM gauge, arm a `0s / 3s / 5s` focus countdown, and inspect filterable transport logs.
 
 ---
 
 ## Quick Setup
 
-### Option 1: Bluetooth HID (No Companion App)
-1. Open **HID Keyboard** and select the **Bluetooth** tab.
-2. Tap **Pair new (120s)** (or pair your phone and computer in system Bluetooth settings).
-3. Select your computer from the host list and tap **Connect**.
-4. Focus a text field on your computer, paste your payload, and tap **Start typing**.
+### Option 1: Bluetooth Composite HID (No Companion App)
+1. Open **HID Keyboard**, select **Bluetooth**, and tap **Pair new (120s)** (or pair via system Bluetooth settings).
+2. Select your MacBook, PC, or Linux host and tap **Connect**.
+3. Switch between **Script**, **Keys**, **Mouse** (Trackpad / Gyroscope), and **Split** in the top bar.
 
-### Option 2: WiFi LAN Mode (Plug & Play)
-1. On your laptop/PC, install `pynput` and run the companion server:
+### Option 2: WiFi LAN Mode (Windows, macOS & Linux)
+1. On your laptop, install `pynput` and run the companion server:
    ```bash
    pip install pynput
    python HIDKeyboard/server.py
    ```
-2. Note the local IP address printed by `server.py` (port `7654`).
-3. Make sure your phone and laptop are on the same WiFi network.
-4. Select the **WiFi** tab in the app, enter the IP address, and tap **Connect WiFi**.
+2. Enter the displayed IP address in the app's **WiFi** tab (port `7654`) and tap **Connect WiFi**.
 
 ### Option 3: USB HID Mode (Root Required)
-1. Connect your rooted Android phone to the target machine via USB.
-2. Select the **USB** tab and tap **Setup USB HID** (grant Superuser permission to initialize `/dev/hidg0`).
-3. Paste your payload and tap **Start typing**.
+1. Connect your rooted Android device via USB, open the **USB** tab, and tap **Setup USB HID** (`/dev/hidg0`).
 
 ---
 
 ## Building from Source
 
-### Prerequisites
-- **Android Studio** (or Android SDK with Build-Tools 34 & Platform 34)
-- **JDK 17 or JDK 21**
-- **Gradle 8.2+**
-
-### Build Steps
 ```bash
 git clone https://github.com/Tejaskumarno1/HID-keybaord.git
 cd HID-keybaord/HIDKeyboard
 ```
-Create `HIDKeyboard/local.properties` pointing to your Android SDK:
-```properties
-sdk.dir=/path/to/your/android/sdk
-```
-Then build the debug APK:
+Create `HIDKeyboard/local.properties` with `sdk.dir=/path/to/your/android/sdk`, then run:
 ```bash
 gradle assembleDebug
 ```
-The compiled APK will be generated at `HIDKeyboard/app/build/outputs/apk/debug/app-debug.apk`.
-
----
-
-## Repository Structure
-
-```text
-HID-keybaord/
-├── docs/
-│   └── screenshots/          # Emulator screenshots (Dark, Light, WiFi, Speed Dial)
-├── HIDKeyboard/
-│   ├── app/
-│   │   ├── build.gradle      # Android module config (minSdk 28, targetSdk 34)
-│   │   └── src/main/
-│   │       ├── java/com/tejas/hidkeyboard/
-│   │       │   ├── MainActivity.java
-│   │       │   ├── BluetoothHidManager.java
-│   │       │   ├── UsbHidManager.java
-│   │       │   ├── NetworkManager.java
-│   │       │   ├── VelocityGaugeView.java
-│   │       │   └── ZoneVelocitySliderView.java
-│   │       └── res/          # Layouts, vector icons, Graphite Light & Dark themes
-│   ├── server.py             # Python WiFi LAN companion server (port 7654)
-│   └── test_hid.py           # Local HID socket test helper
-├── features.md               # Feature overview & capabilities
-├── element.md                # UI component inventory
-├── .gitignore
-└── README.md
-```
-
----
-
-## Troubleshooting
-
-- **Characters are skipped or out of order**: Increase the typing delay using the velocity slider. WiFi works reliably at `20–30ms`; Bluetooth HID and BIOS/UEFI targets typically work best at `45–100ms+`.
-- **WiFi connection fails**: Confirm both devices are on the same network and allow inbound TCP port `7654` through your firewall.
-- **Bluetooth HID won't connect from phone**: Tap **Pair new (120s)** in the app, then initiate the connection from your computer's Bluetooth settings.
+The compiled APK will be written to `HIDKeyboard/app/build/outputs/apk/debug/app-debug.apk`.

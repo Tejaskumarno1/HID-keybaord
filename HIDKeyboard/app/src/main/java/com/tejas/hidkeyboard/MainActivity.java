@@ -11,6 +11,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,7 +30,9 @@ import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -50,8 +56,10 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends AppCompatActivity implements SensorEventListener {
 
     private static final int REQUEST_PERMISSIONS = 100;
 
@@ -66,6 +74,15 @@ public class MainActivity extends AppCompatActivity {
     private static final String PREF_SNIPPET_1 = "snippet_1";
     private static final String PREF_SNIPPET_2 = "snippet_2";
     private static final String PREF_SNIPPET_3 = "snippet_3";
+    private static final String PREF_HOST_OS = "host_os_default";
+    private static final String PREF_HOST_OS_PREFIX = "host_os_for_";
+    private static final String PREF_HOLD_GAP_MS = "hold_gap_ms";
+    private static final String PREF_NATURAL_SCROLL = "natural_scroll";
+
+    private static final int WS_SCRIPT = 0;
+    private static final int WS_KEYBOARD = 1;
+    private static final int WS_MOUSE = 2;
+    private static final int WS_SPLIT = 3;
 
     private static final int MODE_WIFI = 0;
     private static final int MODE_BLUETOOTH = 1;
@@ -89,9 +106,63 @@ public class MainActivity extends AppCompatActivity {
 
     // Header & Toast
     private View statusDot, btnOpenGuide, brandHeaderBox;
-    private TextView statusText, connectionStatus;
+    private TextView statusText, connectionStatus, btnHostOs;
     private View topToastBanner;
     private TextView topToastText;
+
+    // Workspace & Compact Transport Views
+    private View workspaceScript, workspaceKeyboard, workspaceMouse, workspaceSplit;
+    private View compactTransportBar;
+    private TextView miniTabWifi, miniTabBt, miniTabUsb;
+    private LinearLayout wsTabScript, wsTabKeyboard, wsTabMouse, wsTabSplit;
+    private ImageView wsIconScript, wsIconKeyboard, wsIconMouse, wsIconSplit;
+    private TextView wsTextScript, wsTextKeyboard, wsTextMouse, wsTextSplit;
+
+    // Manual Keyboard Views
+    private TextView kbdSurfaceTitle, kbdModIndicator, kbdStreamTape;
+    private EditText kbdLiveInput;
+    private TextView kbdMod1, kbdMod2, kbdMod3, kbdMod4;
+    private TextView kbdSc1, kbdSc2, kbdSc3, kbdSc4, kbdSc5, kbdSc6, kbdSc7, kbdSc8;
+
+    // Mouse / Trackpad / Gyro Views
+    private LinearLayout mouseTabTrackpad, mouseTabGyro;
+    private TextView mouseTabTrackpadText, mouseTabGyroText;
+    private View mouseTrackpadSection, mouseGyroSection;
+    private TrackpadSurfaceView trackpadSurface, splitTrackpadSurface;
+    private TextView padGesture1, padGesture2, padGesture3, padGesture4;
+    private TextView padBtnDrag, padToggleNatural, padGain10, padGain15, padGain22;
+    private GyroHorizonView gyroHorizonView;
+    private TextView gyroAttitudeReadout, gyroClutchTitle;
+    private View gyroClutchBtn;
+    private TextView gyroToggleInvert, gyroToggleTiltScroll, gyroTogglePresent;
+    private EditText splitLiveInput;
+
+    // Live Input, OS Profile, Trackpad & Gyro State
+    private final ExecutorService liveInputExecutor = Executors.newSingleThreadExecutor();
+    private int currentWorkspace = WS_SCRIPT;
+    private boolean isMacHost = true;
+    private boolean isGyroSubMode = false;
+    private boolean isNaturalScroll = true;
+    private float trackpadGain = 1.5f;
+    private boolean dragLocked = false;
+    private long holdGapMs = 8L;
+    private final boolean[] latchedMods = new boolean[4];
+    private final StringBuilder liveStreamBuffer = new StringBuilder();
+    private boolean suppressLiveWatcher = false;
+
+    // Gyroscope & One-Euro Filter State
+    private SensorManager sensorManager;
+    private Sensor gyroSensor;
+    private final OneEuroFilter gyroFilterX = new OneEuroFilter(1.2f, 0.08f, 1.0f);
+    private final OneEuroFilter gyroFilterY = new OneEuroFilter(1.2f, 0.08f, 1.0f);
+    private boolean gyroClutchHeld = false;
+    private boolean gyroInvertY = false;
+    private boolean gyroTiltScroll = false;
+    private boolean gyroPresentMode = false;
+    private float gyroYawDeg = 0f;
+    private float gyroPitchDeg = 0f;
+    private long lastGyroNs = 0L;
+    private float gyroScrollAccum = 0f;
 
     // Protocol Tabs
     private LinearLayout tabWifi, tabBt, tabUsb;
@@ -224,6 +295,7 @@ public class MainActivity extends AppCompatActivity {
 
         initViews();
         setupListeners();
+        initWorkspacesAndSensors();
         loadPreferences();
         requestAllPermissions();
     }
@@ -711,6 +783,15 @@ public class MainActivity extends AppCompatActivity {
             labels[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
         }
 
+        if (miniTabWifi != null) {
+            TextView[] miniTabs = {miniTabWifi, miniTabBt, miniTabUsb};
+            for (int i = 0; i < 3; i++) {
+                boolean active = i == mode;
+                miniTabs[i].setBackgroundResource(active ? R.drawable.u_bg_active : 0);
+                miniTabs[i].setTextColor(getColorCompat(active ? R.color.g_text_primary : R.color.g_text_muted));
+            }
+        }
+
         syncConnectionStatusForCurrentMode();
         savePreferences();
     }
@@ -740,9 +821,11 @@ public class MainActivity extends AppCompatActivity {
             loadPairedDevices();
             boolean conn = hidManager != null && hidManager.isConnected();
             if (conn && hidManager.getConnectedDevice() != null) {
-                String name = hidManager.getDeviceName(hidManager.getConnectedDevice());
+                BluetoothDevice dev = hidManager.getConnectedDevice();
+                String name = hidManager.getDeviceName(dev);
                 setHeaderStatus(name, 0);
-                connectionStatus.setText("Bluetooth HID active");
+                connectionStatus.setText("Bluetooth Composite HID");
+                autoLoadHostOsProfile(dev.getAddress(), name);
             } else {
                 setHeaderStatus(pairedDevicesList.isEmpty() ? "No paired host" : "Standby", 1);
                 connectionStatus.setText("Keystroke bridge");
@@ -1926,8 +2009,50 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (currentWorkspace == WS_MOUSE && isGyroSubMode) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (gyroPresentMode) {
+                        if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                            sendLiveSpecialKey("Next slide", (byte) 0x00, (byte) 0x4F, "RIGHT");
+                        } else {
+                            sendLiveSpecialKey("Prev slide", (byte) 0x00, (byte) 0x50, "LEFT");
+                        }
+                    } else {
+                        if (code == KeyEvent.KEYCODE_VOLUME_UP) {
+                            sendMouseClickAsync(0x01, "left");
+                        } else {
+                            sendMouseClickAsync(0x02, "right");
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopGyroSensor();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (currentWorkspace == WS_MOUSE && isGyroSubMode) {
+            startGyroSensor();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopGyroSensor();
+        liveInputExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         if (isTyping) {
             isTyping = false;
@@ -1936,5 +2061,737 @@ public class MainActivity extends AppCompatActivity {
         if (hidManager != null) hidManager.cleanup();
         if (usbManager != null) usbManager.cleanup();
         if (networkManager != null) networkManager.cleanup();
+    }
+
+    // ==================== V2.1 WORKSPACES, MANUAL KEYBOARD, TRACKPAD & GYRO ====================
+
+    private void initWorkspacesAndSensors() {
+        btnHostOs = findViewById(R.id.btn_host_os);
+        workspaceScript = findViewById(R.id.workspace_script);
+        workspaceKeyboard = findViewById(R.id.workspace_keyboard);
+        workspaceMouse = findViewById(R.id.workspace_mouse);
+        workspaceSplit = findViewById(R.id.workspace_split);
+        compactTransportBar = findViewById(R.id.compact_transport_bar);
+
+        miniTabWifi = findViewById(R.id.mini_tab_wifi);
+        miniTabBt = findViewById(R.id.mini_tab_bt);
+        miniTabUsb = findViewById(R.id.mini_tab_usb);
+
+        wsTabScript = findViewById(R.id.ws_tab_script);
+        wsTabKeyboard = findViewById(R.id.ws_tab_keyboard);
+        wsTabMouse = findViewById(R.id.ws_tab_mouse);
+        wsTabSplit = findViewById(R.id.ws_tab_split);
+
+        wsIconScript = findViewById(R.id.ws_icon_script);
+        wsIconKeyboard = findViewById(R.id.ws_icon_keyboard);
+        wsIconMouse = findViewById(R.id.ws_icon_mouse);
+        wsIconSplit = findViewById(R.id.ws_icon_split);
+
+        wsTextScript = findViewById(R.id.ws_text_script);
+        wsTextKeyboard = findViewById(R.id.ws_text_keyboard);
+        wsTextMouse = findViewById(R.id.ws_text_mouse);
+        wsTextSplit = findViewById(R.id.ws_text_split);
+
+        // Manual Keyboard views
+        kbdSurfaceTitle = findViewById(R.id.kbd_surface_title);
+        kbdModIndicator = findViewById(R.id.kbd_mod_indicator);
+        kbdStreamTape = findViewById(R.id.kbd_stream_tape);
+        kbdLiveInput = findViewById(R.id.kbd_live_input);
+        kbdMod1 = findViewById(R.id.kbd_mod_1);
+        kbdMod2 = findViewById(R.id.kbd_mod_2);
+        kbdMod3 = findViewById(R.id.kbd_mod_3);
+        kbdMod4 = findViewById(R.id.kbd_mod_4);
+        kbdSc1 = findViewById(R.id.kbd_sc_1);
+        kbdSc2 = findViewById(R.id.kbd_sc_2);
+        kbdSc3 = findViewById(R.id.kbd_sc_3);
+        kbdSc4 = findViewById(R.id.kbd_sc_4);
+        kbdSc5 = findViewById(R.id.kbd_sc_5);
+        kbdSc6 = findViewById(R.id.kbd_sc_6);
+        kbdSc7 = findViewById(R.id.kbd_sc_7);
+        kbdSc8 = findViewById(R.id.kbd_sc_8);
+
+        // Mouse / Trackpad / Gyro views
+        mouseTabTrackpad = findViewById(R.id.mouse_tab_trackpad);
+        mouseTabGyro = findViewById(R.id.mouse_tab_gyro);
+        mouseTabTrackpadText = findViewById(R.id.mouse_tab_trackpad_text);
+        mouseTabGyroText = findViewById(R.id.mouse_tab_gyro_text);
+        mouseTrackpadSection = findViewById(R.id.mouse_trackpad_section);
+        mouseGyroSection = findViewById(R.id.mouse_gyro_section);
+        trackpadSurface = findViewById(R.id.trackpad_surface);
+        splitTrackpadSurface = findViewById(R.id.split_trackpad_surface);
+        padGesture1 = findViewById(R.id.pad_gesture_1);
+        padGesture2 = findViewById(R.id.pad_gesture_2);
+        padGesture3 = findViewById(R.id.pad_gesture_3);
+        padGesture4 = findViewById(R.id.pad_gesture_4);
+        padBtnDrag = findViewById(R.id.pad_btn_drag);
+        padToggleNatural = findViewById(R.id.pad_toggle_natural);
+        padGain10 = findViewById(R.id.pad_gain_10);
+        padGain15 = findViewById(R.id.pad_gain_15);
+        padGain22 = findViewById(R.id.pad_gain_22);
+
+        gyroHorizonView = findViewById(R.id.gyro_horizon_view);
+        gyroAttitudeReadout = findViewById(R.id.gyro_attitude_readout);
+        gyroClutchBtn = findViewById(R.id.gyro_clutch_btn);
+        gyroClutchTitle = findViewById(R.id.gyro_clutch_title);
+        gyroToggleInvert = findViewById(R.id.gyro_toggle_invert);
+        gyroToggleTiltScroll = findViewById(R.id.gyro_toggle_tilt_scroll);
+        gyroTogglePresent = findViewById(R.id.gyro_toggle_present);
+        splitLiveInput = findViewById(R.id.split_live_input);
+
+        // Load persisted v2.1 prefs
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        isMacHost = "mac".equals(prefs.getString(PREF_HOST_OS, "mac"));
+        isNaturalScroll = prefs.getBoolean(PREF_NATURAL_SCROLL, true);
+        holdGapMs = prefs.getLong(PREF_HOLD_GAP_MS, 8L);
+
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager != null) {
+            gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        }
+
+        // Workspace switcher listeners
+        wsTabScript.setOnClickListener(v -> setWorkspace(WS_SCRIPT));
+        wsTabKeyboard.setOnClickListener(v -> setWorkspace(WS_KEYBOARD));
+        wsTabMouse.setOnClickListener(v -> setWorkspace(WS_MOUSE));
+        wsTabSplit.setOnClickListener(v -> setWorkspace(WS_SPLIT));
+
+        // Compact transport bar listeners
+        miniTabWifi.setOnClickListener(v -> setMode(MODE_WIFI));
+        miniTabBt.setOnClickListener(v -> setMode(MODE_BLUETOOTH));
+        miniTabUsb.setOnClickListener(v -> setMode(MODE_USB));
+
+        // Host OS switcher (with per-host memory)
+        btnHostOs.setOnClickListener(v -> {
+            isMacHost = !isMacHost;
+            saveCurrentHostOsProfile();
+            applyHostOsLabels();
+            showTopToast(isMacHost ? "Keymap: macOS / MacBook" : "Keymap: Windows / Linux");
+        });
+
+        // Smoothness hold gap toggle on indicator tap
+        kbdModIndicator.setOnClickListener(v -> {
+            holdGapMs = (holdGapMs == 8L) ? 16L : (holdGapMs == 16L ? 25L : 8L);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(PREF_HOLD_GAP_MS, holdGapMs).apply();
+            if (hidManager != null) hidManager.setPressReleaseGapMs(holdGapMs);
+            if (usbManager != null) usbManager.setPressReleaseGapMs(holdGapMs);
+            updateModifierUi();
+            showTopToast("HID press-release hold: " + holdGapMs + "ms");
+        });
+
+        setupLiveKeyboardWiring();
+        setupTrackpadAndGyroWiring();
+        applyHostOsLabels();
+        updateNaturalScrollUi();
+        setTrackpadGain(1.5f);
+        setWorkspace(WS_SCRIPT);
+    }
+
+    private void setWorkspace(int ws) {
+        currentWorkspace = ws;
+        workspaceScript.setVisibility(ws == WS_SCRIPT ? View.VISIBLE : View.GONE);
+        workspaceKeyboard.setVisibility(ws == WS_KEYBOARD ? View.VISIBLE : View.GONE);
+        workspaceMouse.setVisibility(ws == WS_MOUSE ? View.VISIBLE : View.GONE);
+        workspaceSplit.setVisibility(ws == WS_SPLIT ? View.VISIBLE : View.GONE);
+        compactTransportBar.setVisibility(ws == WS_SCRIPT ? View.GONE : View.VISIBLE);
+
+        LinearLayout[] tabs = {wsTabScript, wsTabKeyboard, wsTabMouse, wsTabSplit};
+        ImageView[] icons = {wsIconScript, wsIconKeyboard, wsIconMouse, wsIconSplit};
+        TextView[] texts = {wsTextScript, wsTextKeyboard, wsTextMouse, wsTextSplit};
+        for (int i = 0; i < 4; i++) {
+            boolean act = (i == ws);
+            tabs[i].setBackgroundResource(act ? R.drawable.u_bg_active : 0);
+            int color = getColorCompat(act ? R.color.g_text_primary : R.color.g_text_muted);
+            texts[i].setTextColor(color);
+            icons[i].setColorFilter(color);
+        }
+
+        if (ws == WS_MOUSE && isGyroSubMode) {
+            startGyroSensor();
+        } else {
+            stopGyroSensor();
+        }
+    }
+
+    private void autoLoadHostOsProfile(String hostId, String hostName) {
+        if (hostId == null || hostId.isEmpty()) return;
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String saved = prefs.getString(PREF_HOST_OS_PREFIX + hostId, null);
+        if (saved != null) {
+            isMacHost = "mac".equals(saved);
+        } else if (hostName != null) {
+            String lower = hostName.toLowerCase(Locale.US);
+            if (lower.contains("mac") || lower.contains("ipad") || lower.contains("apple")) {
+                isMacHost = true;
+            } else if (lower.contains("win") || lower.contains("thinkpad") || lower.contains("dell") || lower.contains("hp") || lower.contains("linux")) {
+                isMacHost = false;
+            }
+        }
+        applyHostOsLabels();
+    }
+
+    private void saveCurrentHostOsProfile() {
+        SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+        String val = isMacHost ? "mac" : "win";
+        ed.putString(PREF_HOST_OS, val);
+        if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.getConnectedDevice() != null) {
+            ed.putString(PREF_HOST_OS_PREFIX + hidManager.getConnectedDevice().getAddress(), val);
+        } else if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+            ed.putString(PREF_HOST_OS_PREFIX + networkManager.getConnectedHost(), val);
+        }
+        ed.apply();
+    }
+
+    private void applyHostOsLabels() {
+        if (btnHostOs == null) return;
+        btnHostOs.setText(isMacHost ? "macOS" : "Win/Lin");
+        kbdSurfaceTitle.setText(isMacHost ? "MacBook live keyboard" : "Windows / Linux keyboard");
+
+        if (isMacHost) {
+            kbdMod1.setText("⌘ Cmd");
+            kbdMod2.setText("⌥ Opt");
+            kbdMod3.setText("⌃ Ctrl");
+            kbdMod4.setText("⇧ Shift");
+            kbdSc1.setText("⌘Space");
+            kbdSc2.setText("⌘C");
+            kbdSc3.setText("⌘V");
+            kbdSc4.setText("⌘Z");
+            kbdSc5.setText("⌘Tab");
+            kbdSc6.setText("⌘W");
+            kbdSc7.setText("⌘⇧4");
+            kbdSc8.setText("⌃⌘Q");
+            padGesture1.setText("Mission Ctrl");
+            padGesture2.setText("Desk ←");
+            padGesture3.setText("Desk →");
+            padGesture4.setText("Spotlight");
+        } else {
+            kbdMod1.setText("Ctrl");
+            kbdMod2.setText("Alt");
+            kbdMod3.setText("Shift");
+            kbdMod4.setText("Win");
+            kbdSc1.setText("Ctrl+C");
+            kbdSc2.setText("Ctrl+V");
+            kbdSc3.setText("Ctrl+Z");
+            kbdSc4.setText("Alt+Tab");
+            kbdSc5.setText("Win+D");
+            kbdSc6.setText("TaskView");
+            kbdSc7.setText("PrtSc");
+            kbdSc8.setText("Win+L");
+            padGesture1.setText("Task View");
+            padGesture2.setText("Desk ←");
+            padGesture3.setText("Desk →");
+            padGesture4.setText("Start");
+        }
+        updateModifierUi();
+    }
+
+    private byte computeLatchedModifierByte() {
+        byte mod = 0x00;
+        if (isMacHost) {
+            if (latchedMods[0]) mod |= 0x08; // Cmd (Left GUI)
+            if (latchedMods[1]) mod |= 0x04; // Opt (Left Alt)
+            if (latchedMods[2]) mod |= 0x01; // Ctrl
+            if (latchedMods[3]) mod |= 0x02; // Shift
+        } else {
+            if (latchedMods[0]) mod |= 0x01; // Ctrl
+            if (latchedMods[1]) mod |= 0x04; // Alt
+            if (latchedMods[2]) mod |= 0x02; // Shift
+            if (latchedMods[3]) mod |= 0x08; // Win
+        }
+        return mod;
+    }
+
+    private void clearLatchedModifiers() {
+        boolean any = false;
+        for (int i = 0; i < 4; i++) {
+            if (latchedMods[i]) {
+                latchedMods[i] = false;
+                any = true;
+            }
+        }
+        if (any) {
+            mainHandler.post(this::updateModifierUi);
+        }
+    }
+
+    private void updateModifierUi() {
+        TextView[] modViews = {kbdMod1, kbdMod2, kbdMod3, kbdMod4};
+        StringBuilder activeNames = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            boolean on = latchedMods[i];
+            modViews[i].setBackgroundResource(on ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            modViews[i].setTextColor(getColorCompat(on ? R.color.g_accent_ink : R.color.g_text_primary));
+            if (on) {
+                if (activeNames.length() > 0) activeNames.append("+");
+                activeNames.append(modViews[i].getText());
+            }
+        }
+        if (activeNames.length() > 0) {
+            kbdModIndicator.setText(activeNames + " latched");
+        } else {
+            kbdModIndicator.setText(holdGapMs + "ms smooth");
+        }
+    }
+
+    private void attachLiveInputField(EditText editText) {
+        editText.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (suppressLiveWatcher || s.length() == 0) return;
+                String typed = s.toString();
+                suppressLiveWatcher = true;
+                s.clear();
+                suppressLiveWatcher = false;
+
+                final byte mod = computeLatchedModifierByte();
+                clearLatchedModifiers();
+
+                liveStreamBuffer.append(typed);
+                if (liveStreamBuffer.length() > 48) {
+                    liveStreamBuffer.delete(0, liveStreamBuffer.length() - 48);
+                }
+                if (kbdStreamTape != null) kbdStreamTape.setText(liveStreamBuffer.toString());
+
+                liveInputExecutor.execute(() -> {
+                    for (int i = 0; i < typed.length(); i++) {
+                        sendLiveCharBlocking(typed.charAt(i), mod);
+                    }
+                });
+            }
+        });
+
+        editText.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DEL) {
+                    sendLiveSpecialKey("Bksp", computeLatchedModifierByte(), (byte) 0x2A, "BKSP");
+                    clearLatchedModifiers();
+                    return true;
+                } else if (keyCode == KeyEvent.KEYCODE_ENTER) {
+                    sendLiveSpecialKey("Return", computeLatchedModifierByte(), (byte) 0x28, "ENTER");
+                    clearLatchedModifiers();
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    private void setupHoldRepeatKey(View view, Runnable action) {
+        final Runnable repeater = new Runnable() {
+            @Override
+            public void run() {
+                action.run();
+                mainHandler.postDelayed(this, 34); // ~30 Hz smooth key repeat
+            }
+        };
+        view.setOnTouchListener((v, event) -> {
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                v.setPressed(true);
+                action.run();
+                mainHandler.postDelayed(repeater, 320);
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
+                mainHandler.removeCallbacks(repeater);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void setupLiveKeyboardWiring() {
+        attachLiveInputField(kbdLiveInput);
+        attachLiveInputField(splitLiveInput);
+
+        TextView[] modViews = {kbdMod1, kbdMod2, kbdMod3, kbdMod4};
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            modViews[i].setOnClickListener(v -> {
+                latchedMods[idx] = !latchedMods[idx];
+                updateModifierUi();
+            });
+        }
+
+        // OS-Aware Shortcuts
+        kbdSc1.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘Space", (byte) 0x08, (byte) 0x2C, "CMD_SPACE");
+            else sendLiveSpecialKey("Ctrl+C", (byte) 0x01, (byte) 0x06, "CTRL_C");
+        });
+        kbdSc2.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘C", (byte) 0x08, (byte) 0x06, "CMD_C");
+            else sendLiveSpecialKey("Ctrl+V", (byte) 0x01, (byte) 0x19, "CTRL_V");
+        });
+        kbdSc3.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘V", (byte) 0x08, (byte) 0x19, "CMD_V");
+            else sendLiveSpecialKey("Ctrl+Z", (byte) 0x01, (byte) 0x1D, "CTRL_Z");
+        });
+        kbdSc4.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘Z", (byte) 0x08, (byte) 0x1D, "CMD_Z");
+            else sendLiveSpecialKey("Alt+Tab", (byte) 0x04, (byte) 0x2B, "ALT_TAB");
+        });
+        kbdSc5.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘Tab", (byte) 0x08, (byte) 0x2B, "CMD_TAB");
+            else sendLiveSpecialKey("Win+D", (byte) 0x08, (byte) 0x07, "WIN_D");
+        });
+        kbdSc6.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘W", (byte) 0x08, (byte) 0x1A, "CMD_W");
+            else sendLiveSpecialKey("TaskView", (byte) 0x08, (byte) 0x2B, "TASK_VIEW");
+        });
+        kbdSc7.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌘⇧4", (byte) 0x0A, (byte) 0x21, "CMD_SHOT");
+            else sendLiveSpecialKey("PrtSc", (byte) 0x00, (byte) 0x46, "ESC");
+        });
+        kbdSc8.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("⌃⌘Q", (byte) 0x09, (byte) 0x14, "CMD_LOCK");
+            else sendLiveSpecialKey("Win+L", (byte) 0x08, (byte) 0x0F, "WIN_L");
+        });
+
+        // Media & Brightness (Consumer HID ID:3 + WiFi)
+        findViewById(R.id.kbd_media_prev).setOnClickListener(v -> sendConsumerAction("Prev", 0x00B6, "MEDIA_PREV"));
+        findViewById(R.id.kbd_media_play).setOnClickListener(v -> sendConsumerAction("Play/Pause", 0x00CD, "MEDIA_PLAY"));
+        findViewById(R.id.kbd_media_next).setOnClickListener(v -> sendConsumerAction("Next", 0x00B5, "MEDIA_NEXT"));
+        findViewById(R.id.kbd_bright_down).setOnClickListener(v -> sendConsumerAction("Bright -", 0x0070, "BRIGHT_DOWN"));
+        findViewById(R.id.kbd_bright_up).setOnClickListener(v -> sendConsumerAction("Bright +", 0x006F, "BRIGHT_UP"));
+        findViewById(R.id.kbd_vol_mute).setOnClickListener(v -> sendConsumerAction("Mute", 0x00E2, "VOL_MUTE"));
+        findViewById(R.id.kbd_vol_down).setOnClickListener(v -> sendConsumerAction("Vol -", 0x00EA, "VOL_DOWN"));
+        findViewById(R.id.kbd_vol_up).setOnClickListener(v -> sendConsumerAction("Vol +", 0x00E9, "VOL_UP"));
+
+        // Navigation + 30 Hz Hold-to-Repeat Arrows & Backspace
+        findViewById(R.id.kbd_key_esc).setOnClickListener(v -> sendLiveSpecialKey("Esc", (byte) 0x00, (byte) 0x29, "ESC"));
+        findViewById(R.id.kbd_key_tab).setOnClickListener(v -> sendLiveSpecialKey("Tab", (byte) 0x00, (byte) 0x2B, "TAB"));
+        findViewById(R.id.kbd_key_home).setOnClickListener(v -> sendLiveSpecialKey("Home", (byte) 0x00, (byte) 0x4A, "HOME"));
+        findViewById(R.id.kbd_key_del).setOnClickListener(v -> sendLiveSpecialKey("Del", (byte) 0x00, (byte) 0x4C, "DEL"));
+        findViewById(R.id.kbd_key_enter).setOnClickListener(v -> sendLiveSpecialKey("Return", (byte) 0x00, (byte) 0x28, "ENTER"));
+
+        setupHoldRepeatKey(findViewById(R.id.kbd_key_bksp), () -> sendLiveSpecialKey("Bksp", (byte) 0x00, (byte) 0x2A, "BKSP"));
+        setupHoldRepeatKey(findViewById(R.id.kbd_arrow_up), () -> sendLiveSpecialKey("Up", (byte) 0x00, (byte) 0x52, "UP"));
+        setupHoldRepeatKey(findViewById(R.id.kbd_arrow_down), () -> sendLiveSpecialKey("Down", (byte) 0x00, (byte) 0x51, "DOWN"));
+        setupHoldRepeatKey(findViewById(R.id.kbd_arrow_left), () -> sendLiveSpecialKey("Left", (byte) 0x00, (byte) 0x50, "LEFT"));
+        setupHoldRepeatKey(findViewById(R.id.kbd_arrow_right), () -> sendLiveSpecialKey("Right", (byte) 0x00, (byte) 0x4F, "RIGHT"));
+
+        // Split-Deck core keys
+        findViewById(R.id.split_key_esc).setOnClickListener(v -> sendLiveSpecialKey("Esc", (byte) 0x00, (byte) 0x29, "ESC"));
+        findViewById(R.id.split_key_tab).setOnClickListener(v -> sendLiveSpecialKey("Tab", (byte) 0x00, (byte) 0x2B, "TAB"));
+        findViewById(R.id.split_key_enter).setOnClickListener(v -> sendLiveSpecialKey("Return", (byte) 0x00, (byte) 0x28, "ENTER"));
+        setupHoldRepeatKey(findViewById(R.id.split_key_bksp), () -> sendLiveSpecialKey("Bksp", (byte) 0x00, (byte) 0x2A, "BKSP"));
+        setupHoldRepeatKey(findViewById(R.id.split_arrow_left), () -> sendLiveSpecialKey("Left", (byte) 0x00, (byte) 0x50, "LEFT"));
+        setupHoldRepeatKey(findViewById(R.id.split_arrow_up), () -> sendLiveSpecialKey("Up", (byte) 0x00, (byte) 0x52, "UP"));
+        setupHoldRepeatKey(findViewById(R.id.split_arrow_down), () -> sendLiveSpecialKey("Down", (byte) 0x00, (byte) 0x51, "DOWN"));
+        setupHoldRepeatKey(findViewById(R.id.split_arrow_right), () -> sendLiveSpecialKey("Right", (byte) 0x00, (byte) 0x4F, "RIGHT"));
+    }
+
+    private void setupTrackpadAndGyroWiring() {
+        mouseTabTrackpad.setOnClickListener(v -> setMouseSubMode(false));
+        mouseTabGyro.setOnClickListener(v -> setMouseSubMode(true));
+
+        TrackpadSurfaceView.TrackpadListener padListener = new TrackpadSurfaceView.TrackpadListener() {
+            @Override
+            public void onCursorMove(int dx, int dy) {
+                sendMouseMoveAsync(dragLocked ? 0x01 : 0x00, dx, dy, 0, 0);
+            }
+
+            @Override
+            public void onLeftTapClick() {
+                sendMouseClickAsync(0x01, "left");
+            }
+
+            @Override
+            public void onRightTapClick() {
+                sendMouseClickAsync(0x02, "right");
+            }
+
+            @Override
+            public void onScroll(int wheelH, int wheelV) {
+                sendMouseMoveAsync(dragLocked ? 0x01 : 0x00, 0, 0, wheelV, wheelH);
+            }
+
+            @Override
+            public void onPinchZoom(boolean zoomIn) {
+                if (isMacHost) {
+                    sendLiveSpecialKey(zoomIn ? "⌘+" : "⌘-", (byte) 0x08, (byte) (zoomIn ? 0x2E : 0x2D),
+                            zoomIn ? "CMD_PLUS" : "CMD_MINUS");
+                } else {
+                    sendLiveSpecialKey(zoomIn ? "Ctrl+" : "Ctrl-", (byte) 0x01, (byte) (zoomIn ? 0x2E : 0x2D),
+                            zoomIn ? "CTRL_PLUS" : "CTRL_MINUS");
+                }
+            }
+        };
+
+        trackpadSurface.setTrackpadListener(padListener);
+        splitTrackpadSurface.setTrackpadListener(padListener);
+
+        // OS Gesture Strip
+        padGesture1.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("Mission Ctrl", (byte) 0x01, (byte) 0x52, "MISSION_CTRL");
+            else sendLiveSpecialKey("Task View", (byte) 0x08, (byte) 0x2B, "TASK_VIEW");
+        });
+        padGesture2.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("Desk ←", (byte) 0x01, (byte) 0x50, "DESK_LEFT");
+            else sendLiveSpecialKey("Desk ←", (byte) 0x09, (byte) 0x50, "DESK_LEFT");
+        });
+        padGesture3.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("Desk →", (byte) 0x01, (byte) 0x4F, "DESK_RIGHT");
+            else sendLiveSpecialKey("Desk →", (byte) 0x09, (byte) 0x4F, "DESK_RIGHT");
+        });
+        padGesture4.setOnClickListener(v -> {
+            if (isMacHost) sendLiveSpecialKey("Spotlight", (byte) 0x08, (byte) 0x2C, "CMD_SPACE");
+            else sendLiveSpecialKey("Start", (byte) 0x08, (byte) 0x00, "GUI");
+        });
+
+        // Vertical scroll strip buttons
+        setupHoldRepeatKey(findViewById(R.id.pad_scroll_up), () -> sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? -2 : 2, 0));
+        setupHoldRepeatKey(findViewById(R.id.pad_scroll_down), () -> sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? 2 : -2, 0));
+
+        // Mouse click buttons
+        findViewById(R.id.pad_btn_left).setOnClickListener(v -> sendMouseClickAsync(0x01, "left"));
+        findViewById(R.id.pad_btn_mid).setOnClickListener(v -> sendMouseClickAsync(0x04, "middle"));
+        findViewById(R.id.pad_btn_right).setOnClickListener(v -> sendMouseClickAsync(0x02, "right"));
+        findViewById(R.id.split_btn_left).setOnClickListener(v -> sendMouseClickAsync(0x01, "left"));
+        findViewById(R.id.split_btn_right).setOnClickListener(v -> sendMouseClickAsync(0x02, "right"));
+
+        padBtnDrag.setOnClickListener(v -> {
+            dragLocked = !dragLocked;
+            padBtnDrag.setBackgroundResource(dragLocked ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            padBtnDrag.setTextColor(getColorCompat(dragLocked ? R.color.g_accent_ink : R.color.g_text_primary));
+            liveInputExecutor.execute(() -> {
+                if (currentMode == MODE_BLUETOOTH && hidManager != null) {
+                    hidManager.sendMouseReport(dragLocked ? 0x01 : 0x00, 0, 0, 0, 0);
+                } else if (currentMode == MODE_WIFI && networkManager != null) {
+                    networkManager.sendMouseButton("left", dragLocked);
+                }
+            });
+            showTopToast(dragLocked ? "Drag lock ON" : "Drag lock OFF");
+        });
+
+        padToggleNatural.setOnClickListener(v -> {
+            isNaturalScroll = !isNaturalScroll;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NATURAL_SCROLL, isNaturalScroll).apply();
+            updateNaturalScrollUi();
+        });
+
+        padGain10.setOnClickListener(v -> setTrackpadGain(1.0f));
+        padGain15.setOnClickListener(v -> setTrackpadGain(1.5f));
+        padGain22.setOnClickListener(v -> setTrackpadGain(2.2f));
+
+        // Gyroscope controls
+        findViewById(R.id.gyro_btn_recenter).setOnClickListener(v -> {
+            gyroYawDeg = 0f;
+            gyroPitchDeg = 0f;
+            gyroFilterX.reset();
+            gyroFilterY.reset();
+            gyroHorizonView.updateAttitude(0f, 0f, gyroClutchHeld);
+            gyroAttitudeReadout.setText("Yaw 0° · Pitch 0° · One-Euro filter");
+            showTopToast("Gyro recentered");
+        });
+
+        gyroClutchBtn.setOnTouchListener((v, event) -> {
+            int act = event.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                gyroClutchHeld = true;
+                gyroFilterX.reset();
+                gyroFilterY.reset();
+                gyroClutchBtn.setBackgroundResource(R.drawable.u_bg_keycap_latched);
+                gyroClutchTitle.setText("Steering active — tilt phone");
+                gyroClutchTitle.setTextColor(getColorCompat(R.color.g_accent_ink));
+                gyroHorizonView.updateAttitude(gyroYawDeg, gyroPitchDeg, true);
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                gyroClutchHeld = false;
+                gyroClutchBtn.setBackgroundResource(R.drawable.u_bg_active);
+                gyroClutchTitle.setText("Hold thumb to steer cursor");
+                gyroClutchTitle.setTextColor(getColorCompat(R.color.g_text_primary));
+                gyroHorizonView.updateAttitude(gyroYawDeg, gyroPitchDeg, false);
+                return true;
+            }
+            return false;
+        });
+
+        gyroToggleInvert.setOnClickListener(v -> {
+            gyroInvertY = !gyroInvertY;
+            gyroToggleInvert.setText(gyroInvertY ? "Invert Y: On" : "Invert Y: Off");
+            gyroToggleInvert.setBackgroundResource(gyroInvertY ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            gyroToggleInvert.setTextColor(getColorCompat(gyroInvertY ? R.color.g_accent_ink : R.color.g_text_primary));
+        });
+
+        gyroToggleTiltScroll.setOnClickListener(v -> {
+            gyroTiltScroll = !gyroTiltScroll;
+            gyroToggleTiltScroll.setBackgroundResource(gyroTiltScroll ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            gyroToggleTiltScroll.setTextColor(getColorCompat(gyroTiltScroll ? R.color.g_accent_ink : R.color.g_text_primary));
+            showTopToast(gyroTiltScroll ? "Tilt scroll ON" : "Tilt scroll OFF");
+        });
+
+        gyroTogglePresent.setOnClickListener(v -> {
+            gyroPresentMode = !gyroPresentMode;
+            gyroTogglePresent.setText(gyroPresentMode ? "Slides: On" : "Slides: Off");
+            gyroTogglePresent.setBackgroundResource(gyroPresentMode ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+            gyroTogglePresent.setTextColor(getColorCompat(gyroPresentMode ? R.color.g_accent_ink : R.color.g_text_primary));
+            showTopToast(gyroPresentMode ? "Volume keys: Next/Prev slide" : "Volume keys: Left/Right click");
+        });
+
+        findViewById(R.id.gyro_btn_left).setOnClickListener(v -> sendMouseClickAsync(0x01, "left"));
+        findViewById(R.id.gyro_btn_mid).setOnClickListener(v -> sendMouseClickAsync(0x04, "middle"));
+        findViewById(R.id.gyro_btn_right).setOnClickListener(v -> sendMouseClickAsync(0x02, "right"));
+    }
+
+    private void setMouseSubMode(boolean gyro) {
+        isGyroSubMode = gyro;
+        mouseTrackpadSection.setVisibility(gyro ? View.GONE : View.VISIBLE);
+        mouseGyroSection.setVisibility(gyro ? View.VISIBLE : View.GONE);
+
+        mouseTabTrackpad.setBackgroundResource(gyro ? 0 : R.drawable.u_bg_active);
+        mouseTabTrackpadText.setTextColor(getColorCompat(gyro ? R.color.g_text_muted : R.color.g_text_primary));
+        mouseTabGyro.setBackgroundResource(gyro ? R.drawable.u_bg_active : 0);
+        mouseTabGyroText.setTextColor(getColorCompat(gyro ? R.color.g_text_primary : R.color.g_text_muted));
+
+        if (gyro && currentWorkspace == WS_MOUSE) {
+            startGyroSensor();
+        } else {
+            stopGyroSensor();
+        }
+    }
+
+    private void updateNaturalScrollUi() {
+        trackpadSurface.setNaturalScroll(isNaturalScroll);
+        splitTrackpadSurface.setNaturalScroll(isNaturalScroll);
+        padToggleNatural.setText(isNaturalScroll ? "Natural scroll: ON" : "Natural scroll: OFF");
+        padToggleNatural.setBackgroundResource(isNaturalScroll ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
+        padToggleNatural.setTextColor(getColorCompat(isNaturalScroll ? R.color.g_accent_ink : R.color.g_text_primary));
+    }
+
+    private void setTrackpadGain(float gain) {
+        trackpadGain = gain;
+        trackpadSurface.setPointerGain(gain);
+        splitTrackpadSurface.setPointerGain(gain);
+        TextView[] pills = {padGain10, padGain15, padGain22};
+        float[] vals = {1.0f, 1.5f, 2.2f};
+        for (int i = 0; i < 3; i++) {
+            boolean act = Math.abs(vals[i] - gain) < 0.05f;
+            pills[i].setBackgroundResource(act ? R.drawable.u_bg_active : R.drawable.u_bg_raised);
+            pills[i].setTextColor(getColorCompat(act ? R.color.g_text_primary : R.color.g_text_muted));
+        }
+    }
+
+    private void startGyroSensor() {
+        if (sensorManager != null && gyroSensor != null) {
+            lastGyroNs = 0L;
+            gyroFilterX.reset();
+            gyroFilterY.reset();
+            sensorManager.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME);
+        }
+    }
+
+    private void stopGyroSensor() {
+        if (sensorManager != null) {
+            sensorManager.unregisterListener(this);
+        }
+    }
+
+    @Override
+    public void onSensorChanged(SensorEvent event) {
+        if (event.sensor.getType() != Sensor.TYPE_GYROSCOPE) return;
+        long nowNs = event.timestamp;
+        if (lastGyroNs == 0L) {
+            lastGyroNs = nowNs;
+            return;
+        }
+        float dt = (nowNs - lastGyroNs) / 1_000_000_000f;
+        lastGyroNs = nowNs;
+        if (dt <= 0f || dt > 0.2f) return;
+
+        // Z axis = yaw (left/right), X axis = pitch (up/down)
+        float rawYaw = -event.values[2];
+        float rawPitch = event.values[0];
+        if (gyroInvertY) rawPitch = -rawPitch;
+
+        float filtYaw = gyroFilterX.filter(rawYaw, nowNs);
+        float filtPitch = gyroFilterY.filter(rawPitch, nowNs);
+
+        // Deadzone to suppress micro-jitter (~0.045 rad/s)
+        if (Math.abs(filtYaw) < 0.045f) filtYaw = 0f;
+        if (Math.abs(filtPitch) < 0.045f) filtPitch = 0f;
+
+        if (gyroClutchHeld) {
+            gyroYawDeg = Math.max(-45f, Math.min(45f, gyroYawDeg + (float) Math.toDegrees(filtYaw * dt)));
+            gyroPitchDeg = Math.max(-45f, Math.min(45f, gyroPitchDeg + (float) Math.toDegrees(filtPitch * dt)));
+
+            if (gyroTiltScroll) {
+                gyroScrollAccum += filtPitch * dt * 18f;
+                int ticks = (int) gyroScrollAccum;
+                if (ticks != 0) {
+                    gyroScrollAccum -= ticks;
+                    sendMouseMoveAsync(0, 0, 0, isNaturalScroll ? ticks : -ticks, 0);
+                }
+            } else {
+                int dx = Math.round(filtYaw * trackpadGain * 14f);
+                int dy = Math.round(-filtPitch * trackpadGain * 14f);
+                if (dx != 0 || dy != 0) {
+                    sendMouseMoveAsync(0, dx, dy, 0, 0);
+                }
+            }
+        }
+
+        gyroHorizonView.updateAttitude(gyroYawDeg, gyroPitchDeg, gyroClutchHeld);
+        gyroAttitudeReadout.setText(String.format(Locale.US, "Yaw %+.0f° · Pitch %+.0f° · One-Euro", gyroYawDeg, gyroPitchDeg));
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+    // ==================== NON-BLOCKING LIVE INPUT DISPATCH ====================
+
+    private void sendLiveCharBlocking(char c, byte mod) {
+        if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+            networkManager.sendCharWithModifier(c, mod & 0xFF);
+        } else if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
+            hidManager.sendKeyWithModifier(c, mod);
+        } else if (currentMode == MODE_USB && usbManager != null && usbManager.isSetup()) {
+            usbManager.sendKeyWithModifier(c, mod);
+        }
+    }
+
+    private void sendLiveSpecialKey(String label, byte mod, byte hidKeyCode, String wifiCombo) {
+        liveInputExecutor.execute(() -> {
+            if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+                networkManager.sendCombo(wifiCombo);
+            } else if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
+                hidManager.sendRawHidKey(mod, hidKeyCode);
+            } else if (currentMode == MODE_USB && usbManager != null && usbManager.isSetup()) {
+                usbManager.sendRawHidKey(mod, hidKeyCode);
+            }
+        });
+    }
+
+    private void sendConsumerAction(String label, int usage16, String wifiCombo) {
+        liveInputExecutor.execute(() -> {
+            if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+                networkManager.sendCombo(wifiCombo);
+            } else if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
+                hidManager.sendConsumerKey(usage16);
+            }
+        });
+        showTopToast("Sent " + label);
+    }
+
+    private void sendMouseMoveAsync(int buttons, int dx, int dy, int wheelV, int wheelH) {
+        liveInputExecutor.execute(() -> {
+            if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
+                hidManager.sendMouseReport(buttons, dx, dy, wheelV, wheelH);
+            } else if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+                if (dx != 0 || dy != 0) networkManager.sendMouseMove(dx, dy);
+                if (wheelV != 0 || wheelH != 0) networkManager.sendMouseScroll(wheelH, wheelV);
+            }
+        });
+    }
+
+    private void sendMouseClickAsync(int btMask, String wifiBtn) {
+        liveInputExecutor.execute(() -> {
+            if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
+                hidManager.sendMouseClick(btMask);
+            } else if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+                networkManager.sendMouseClick(wifiBtn);
+            }
+        });
     }
 }

@@ -8,6 +8,7 @@
     <color name="g_active">#FFFFFF</color>
     <color name="g_hairline">#14171717</color>
     <color name="g_hairline_active">#29171717</color>
+    <color name="g_hairline_strong">#24171717</color>
     <color name="g_top_highlight">#00FFFFFF</color>
 
     <!-- 3 Text Roles -->
@@ -17,6 +18,7 @@
 
     <!-- Signal Amber Accent (4.5:1+ contrast on light) -->
     <color name="g_accent">#D97706</color>
+    <color name="g_accent_soft">#1AD97706</color>
     <color name="g_accent_ink">#B45309</color>
     <color name="g_accent_on">#FFFFFF</color>
 

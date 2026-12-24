@@ -89,13 +89,55 @@ public class NetworkManager {
     public boolean sendKey(char c) {
         if (!isConnected || outputStream == null) return false;
         try {
-            // Send char + null terminator
-            byte[] data = (String.valueOf(c) + "\0").getBytes(StandardCharsets.UTF_8);
-            outputStream.write(data);
-            outputStream.flush();
+            synchronized (this) {
+                byte[] data = (String.valueOf(c) + "\0").getBytes(StandardCharsets.UTF_8);
+                outputStream.write(data);
+                outputStream.flush();
+            }
             return true;
         } catch (IOException e) {
             Log.e(TAG, "Send failed", e);
+            handleDisconnect();
+            return false;
+        }
+    }
+
+    public boolean sendCharWithModifier(char c, int modMask) {
+        if (modMask == 0) return sendKey(c);
+        return sendControl("__CHAR_MOD__:" + modMask + ":" + c);
+    }
+
+    public boolean sendCombo(String comboName) {
+        return sendControl("__COMBO__:" + comboName);
+    }
+
+    public boolean sendMouseMove(int dx, int dy) {
+        return sendControl("__MOUSE_MOVE__:" + dx + ":" + dy);
+    }
+
+    public boolean sendMouseClick(String button) {
+        return sendControl("__MOUSE_CLICK__:" + button);
+    }
+
+    public boolean sendMouseButton(String button, boolean down) {
+        return sendControl("__MOUSE_BTN__:" + button + ":" + (down ? "1" : "0"));
+    }
+
+    public boolean sendMouseScroll(int dx, int dy) {
+        return sendControl("__MOUSE_SCROLL__:" + dx + ":" + dy);
+    }
+
+    private boolean sendControl(String msg) {
+        if (!isConnected || outputStream == null) return false;
+        try {
+            synchronized (this) {
+                byte[] data = (msg + "\0").getBytes(StandardCharsets.UTF_8);
+                outputStream.write(data);
+                outputStream.flush();
+            }
+            return true;
+        } catch (IOException e) {
+            Log.e(TAG, "Control send failed", e);
             handleDisconnect();
             return false;
         }

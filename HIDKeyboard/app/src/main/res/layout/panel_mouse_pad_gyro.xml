@@ -1,0 +1,564 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/workspace_mouse"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <!-- Trackpad vs Gyroscope Sub-Mode Switcher -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/u_bg_raised">
+
+        <LinearLayout
+            android:id="@+id/mouse_tab_trackpad"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_weight="1"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:background="@drawable/u_bg_active"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_u_mouse"
+                android:tint="@color/g_text_primary" />
+
+            <TextView
+                android:id="@+id/mouse_tab_trackpad_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Trackpad"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/mouse_tab_gyro"
+            android:layout_width="0dp"
+            android:layout_height="32dp"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_u_gyro"
+                android:tint="@color/g_text_muted" />
+
+            <TextView
+                android:id="@+id/mouse_tab_gyro_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Gyroscope"
+                android:textColor="@color/g_text_muted"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- TRACKPAD PANEL (Maximized thumb space + external toolbar) -->
+    <LinearLayout
+        android:id="@+id/mouse_trackpad_section"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/u_bg_card">
+
+        <!-- OS Gesture Strip (MacBook Mission Ctrl / Spaces vs Windows Task View) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:id="@+id/pad_gesture_1"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Mission Ctrl"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:singleLine="true"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_gesture_2"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Desk ←"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:singleLine="true"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_gesture_3"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Desk →"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:singleLine="true"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_gesture_4"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Spotlight"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:singleLine="true"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Main Multi-Touch Surface (310dp tall!) + Dedicated Vertical Scroll Strip -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="310dp"
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp">
+
+            <com.tejas.hidkeyboard.TrackpadSurfaceView
+                android:id="@+id/trackpad_surface"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:id="@+id/trackpad_scroll_strip"
+                android:layout_width="36dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical"
+                android:gravity="center_horizontal"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:background="@drawable/u_bg_raised">
+
+                <TextView
+                    android:id="@+id/pad_scroll_up"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:gravity="center"
+                    android:text="↑"
+                    android:textColor="@color/g_text_secondary"
+                    android:textSize="15sp"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <View
+                    android:layout_width="2dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@color/g_hairline_strong" />
+
+                <TextView
+                    android:id="@+id/pad_scroll_down"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:gravity="center"
+                    android:text="↓"
+                    android:textColor="@color/g_text_secondary"
+                    android:textSize="15sp"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Tactile Left / Mid / Drag / Right Click Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:id="@+id/pad_btn_left"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="3"
+                android:gravity="center"
+                android:text="Left click"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_btn_mid"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1.5"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Mid"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_btn_drag"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1.5"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Drag"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_btn_right"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="3"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Right click"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- External Trackpad Toolbar (Outside touch surface — zero accidental taps!) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/pad_toggle_natural"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:gravity="center"
+                android:text="Natural scroll: ON"
+                android:textColor="@color/g_accent_ink"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap_latched"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/pad_gain_10"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:gravity="center"
+                android:text="1.0x"
+                android:textColor="@color/g_text_muted"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_raised"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_gain_15"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="4dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:gravity="center"
+                android:text="1.5x"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_active"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_gain_22"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="4dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:gravity="center"
+                android:text="2.2x"
+                android:textColor="@color/g_text_muted"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_raised"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- GYROSCOPE AIR-MOUSE PANEL -->
+    <LinearLayout
+        android:id="@+id/mouse_gyro_section"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/u_bg_card"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="10dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Air-mouse attitude"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="14sp"
+                    android:fontFamily="sans-serif-medium" />
+
+                <TextView
+                    android:id="@+id/gyro_attitude_readout"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Yaw 0° · Pitch 0° · One-Euro filter"
+                    android:textColor="@color/g_text_muted"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/gyro_btn_recenter"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_marginEnd="6dp"
+                    android:src="@drawable/ic_u_target"
+                    android:tint="@color/g_text_primary" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Zero"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <com.tejas.hidkeyboard.GyroHorizonView
+            android:id="@+id/gyro_horizon_view"
+            android:layout_width="match_parent"
+            android:layout_height="168dp"
+            android:layout_marginBottom="12dp" />
+
+        <!-- Hold-to-Steer Clutch Trigger -->
+        <LinearLayout
+            android:id="@+id/gyro_clutch_btn"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/u_bg_active"
+            android:clickable="true"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/gyro_clutch_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Hold thumb to steer cursor"
+                android:textColor="@color/g_text_primary"
+                android:textSize="13sp"
+                android:fontFamily="sans-serif-medium" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Release to freeze · Volume keys = click / slides"
+                android:textColor="@color/g_text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Gyro Mode Toggles -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:id="@+id/gyro_toggle_invert"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Invert Y: Off"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/gyro_toggle_tilt_scroll"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Tilt scroll"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/gyro_toggle_present"
+                android:layout_width="0dp"
+                android:layout_height="32dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Slides: Off"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Tactile Left / Mid / Right Buttons -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/gyro_btn_left"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Left click"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/gyro_btn_mid"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="0.6"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Mid"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/gyro_btn_right"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Right click"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="sans-serif-medium"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

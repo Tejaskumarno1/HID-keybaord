@@ -56,6 +56,23 @@
                         android:ellipsize="end" />
                 </LinearLayout>
 
+                <!-- OS Keymap Pill (macOS / Win) -->
+                <TextView
+                    android:id="@+id/btn_host_os"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:gravity="center"
+                    android:text="macOS"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
                 <!-- Status Dot + Label Pill -->
                 <LinearLayout
                     android:id="@+id/status_pill"
@@ -63,26 +80,26 @@
                     android:layout_height="32dp"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:layout_marginEnd="8dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:layout_marginEnd="6dp"
                     android:background="@drawable/u_bg_raised">
 
                     <View
                         android:id="@+id/status_dot"
                         android:layout_width="6dp"
                         android:layout_height="6dp"
-                        android:layout_marginEnd="8dp"
+                        android:layout_marginEnd="6dp"
                         android:background="@drawable/u_dot_warn" />
 
                     <TextView
                         android:id="@+id/status_text"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:maxWidth="156dp"
+                        android:maxWidth="112dp"
                         android:text="Standby"
                         android:textColor="@color/g_text_secondary"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:singleLine="true"
                         android:ellipsize="end" />
                 </LinearLayout>
@@ -104,6 +121,194 @@
                         android:contentDescription="Setup guide" />
                 </FrameLayout>
             </LinearLayout>
+
+            <!-- SINGLE CLEAN 4-MODE WORKSPACE BAR (Script | Keyboard | Mouse | Split) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:padding="4dp"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/u_bg_raised">
+
+                <LinearLayout
+                    android:id="@+id/ws_tab_script"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:background="@drawable/u_bg_active"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/ws_icon_script"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_script"
+                        android:tint="@color/g_text_primary" />
+
+                    <TextView
+                        android:id="@+id/ws_text_script"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Script"
+                        android:textColor="@color/g_text_primary"
+                        android:textSize="12sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/ws_tab_keyboard"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/ws_icon_keyboard"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_keyboard"
+                        android:tint="@color/g_text_muted" />
+
+                    <TextView
+                        android:id="@+id/ws_text_keyboard"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Keys"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="12sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/ws_tab_mouse"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/ws_icon_mouse"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_mouse"
+                        android:tint="@color/g_text_muted" />
+
+                    <TextView
+                        android:id="@+id/ws_text_mouse"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Mouse"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="12sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/ws_tab_split"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:id="@+id/ws_icon_split"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="5dp"
+                        android:src="@drawable/ic_u_split"
+                        android:tint="@color/g_text_muted" />
+
+                    <TextView
+                        android:id="@+id/ws_text_split"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Split"
+                        android:textColor="@color/g_text_muted"
+                        android:textSize="12sp"
+                        android:fontFamily="sans-serif-medium" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- COMPACT TRANSPORT BAR (Shown in Keys / Mouse / Split so WiFi / BT / USB is always 1 tap away) -->
+            <LinearLayout
+                android:id="@+id/compact_transport_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:padding="6dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/u_bg_card"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/mini_tab_wifi"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="WiFi"
+                    android:textColor="@color/g_text_muted"
+                    android:textSize="11sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/mini_tab_bt"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:gravity="center"
+                    android:text="Bluetooth"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="11sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:background="@drawable/u_bg_active"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/mini_tab_usb"
+                    android:layout_width="0dp"
+                    android:layout_height="28dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:gravity="center"
+                    android:text="USB"
+                    android:textColor="@color/g_text_muted"
+                    android:textSize="11sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
+            <!-- WORKSPACE 0: SCRIPT / AUTO-TYPER HUB -->
+            <LinearLayout
+                android:id="@+id/workspace_script"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
             <!-- 2. CONNECTION & HOSTS CARD -->
             <LinearLayout
@@ -2049,6 +2254,17 @@
                         android:fontFamily="monospace" />
                 </ScrollView>
             </LinearLayout>
+
+            </LinearLayout> <!-- end workspace_script -->
+
+            <!-- WORKSPACE 1: MANUAL LIVE KEYBOARD + MACBOOK/WIN DECK -->
+            <include layout="@layout/panel_manual_keyboard" />
+
+            <!-- WORKSPACE 2: MULTI-TOUCH TRACKPAD & GYROSCOPE AIR-MOUSE -->
+            <include layout="@layout/panel_mouse_pad_gyro" />
+
+            <!-- WORKSPACE 3: SPLIT-DECK HYBRID -->
+            <include layout="@layout/panel_split_deck" />
 
         </LinearLayout>
     </ScrollView>

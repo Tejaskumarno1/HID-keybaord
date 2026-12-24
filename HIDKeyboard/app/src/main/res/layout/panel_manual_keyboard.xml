@@ -1,0 +1,618 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/workspace_keyboard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <!-- LIVE TYPING SURFACE CARD -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/u_bg_card">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:id="@+id/kbd_surface_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Live keyboard"
+                android:textColor="@color/g_text_primary"
+                android:textSize="14sp"
+                android:fontFamily="sans-serif-medium" />
+
+            <TextView
+                android:id="@+id/kbd_mod_indicator"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="8ms smooth"
+                android:textColor="@color/g_accent_ink"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+        </LinearLayout>
+
+        <!-- Live Stream Tape -->
+        <TextView
+            android:id="@+id/kbd_stream_tape"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="36dp"
+            android:padding="10dp"
+            android:layout_marginBottom="10dp"
+            android:text="Ready for live keystrokes..."
+            android:textColor="@color/g_text_secondary"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:singleLine="true"
+            android:ellipsize="start"
+            android:background="@drawable/u_bg_raised" />
+
+        <!-- Direct IME Input (No autocomplete/spellcheck lag) -->
+        <EditText
+            android:id="@+id/kbd_live_input"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:layout_marginBottom="10dp"
+            android:hint="Tap here to type live on host..."
+            android:textColor="@color/g_text_primary"
+            android:textColorHint="@color/g_text_muted"
+            android:textSize="13sp"
+            android:fontFamily="monospace"
+            android:inputType="textVisiblePassword|textNoSuggestions"
+            android:imeOptions="actionSend|flagNoExtractUi"
+            android:singleLine="true"
+            android:background="@drawable/u_bg_raised" />
+
+        <!-- Sticky / Latching Modifiers (Adapts automatically: macOS vs Windows/Linux) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:id="@+id/kbd_mod_1"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="⌘ Cmd"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_mod_2"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌥ Opt"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_mod_3"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌃ Ctrl"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_mod_4"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⇧ Shift"
+                android:textColor="@color/g_text_primary"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- OS-Aware Quick Shortcuts Row 1 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:id="@+id/kbd_sc_1"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="⌘Space"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_sc_2"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌘C"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_sc_3"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌘V"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_sc_4"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌘Z"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- OS-Aware Quick Shortcuts Row 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/kbd_sc_5"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="⌘Tab"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_sc_6"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌘W"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_sc_7"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌘⇧4"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_sc_8"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="⌃⌘Q"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- HARDWARE, MEDIA & NAVIGATION DECK CARD -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/u_bg_card">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Media, brightness &amp; navigation"
+                android:textColor="@color/g_text_primary"
+                android:textSize="13sp"
+                android:fontFamily="sans-serif-medium" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Hold arrows to repeat"
+                android:textColor="@color/g_text_muted"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+        </LinearLayout>
+
+        <!-- Media & Brightness Row 1 (Play/Prev/Next/Bright-/+) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:id="@+id/kbd_media_prev"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Prev"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_media_play"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Play"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_media_next"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Next"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_bright_down"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Br−"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_bright_up"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Br+"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Volume + Edit Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:id="@+id/kbd_vol_mute"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Mute"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_vol_down"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Vol−"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_vol_up"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Vol+"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_key_esc"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Esc"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/kbd_key_tab"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:gravity="center"
+                android:text="Tab"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
+
+        <!-- Clean Navigation + Inverted-T Arrow Cluster -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="10dp"
+            android:background="@drawable/u_bg_raised">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="6dp">
+
+                <TextView
+                    android:id="@+id/kbd_key_home"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="Home"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/kbd_arrow_up"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center"
+                    android:text="↑"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="15sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/kbd_key_del"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center"
+                    android:text="Del"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/kbd_key_bksp"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center"
+                    android:text="Bksp"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/kbd_arrow_left"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="←"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="15sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/kbd_arrow_down"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center"
+                    android:text="↓"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="15sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/kbd_arrow_right"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center"
+                    android:text="→"
+                    android:textColor="@color/g_text_primary"
+                    android:textSize="15sp"
+                    android:fontFamily="monospace"
+                    android:background="@drawable/u_bg_keycap"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/kbd_key_enter"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:gravity="center"
+                    android:text="Return"
+                    android:textColor="@color/g_btn_primary_text"
+                    android:textSize="11sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:background="@drawable/u_btn_primary_sm"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
