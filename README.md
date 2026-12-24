@@ -27,7 +27,7 @@ Built with a **Graphite & Signal Amber** bench-instrument interface that **autom
 Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejaskumarno1/HID-keybaord/releases) (APKs are excluded from the Git source tree).
 
 1. Open the [latest release](https://github.com/Tejaskumarno1/HID-keybaord/releases/latest).
-2. Download `HIDKeyboard-v2.7.apk` onto your Android device (Android 9+).
+2. Download `HIDKeyboard-v2.8.apk` onto your Android device (Android 9+).
 3. Install the APK (allow installation from unknown sources if prompted).
 
 ---

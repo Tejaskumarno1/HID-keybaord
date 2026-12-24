@@ -93,6 +93,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private static final String PREF_GYRO_INVERT_Y = "gyro_invert_y";
     private static final String PREF_GYRO_TILT_SCROLL = "gyro_tilt_scroll";
     private static final String PREF_LAND_VOL_CLICKS = "land_vol_clicks";
+    private static final String PREF_BT_MOUSE_INTERVAL_MS = "bt_mouse_interval_ms";
 
     private static final int WS_SCRIPT = 0;
     private static final int WS_KEYBOARD = 1;
@@ -142,7 +143,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private ImageView landGyroIcon;
     private TextView landGyroText, landSensValue, landBtnEditDone;
     private boolean isLandscapeDeckOpen = false;
-    private boolean landGyroActive = true;
+    private boolean landGyroActive = false; // OFF by default; user explicitly enables Gyro in Landscape
     private boolean landAutoFreezeOnType = true;
     private volatile boolean landGyroFrozenNow = false;
     private float landGyroSensitivity = 1.6f;
@@ -201,6 +202,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean padThreeFingerEnabled = true;
     private boolean dragLocked = false;
     private long holdGapMs = 8L;
+    private long btMouseIntervalMs = 14L; // 14ms (~71Hz) BT Classic anti-bloat sweet spot
     private final boolean[] latchedMods = new boolean[4];
     private final StringBuilder liveStreamBuffer = new StringBuilder();
     private boolean suppressLiveWatcher = false;
@@ -885,6 +887,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
 
         syncConnectionStatusForCurrentMode();
+        syncGyroAndMousePipelineState();
         savePreferences();
     }
 
@@ -1263,6 +1266,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 }
                 renderPairedDevicesUI();
                 updateStartButtonReadyState();
+                syncGyroAndMousePipelineState();
                 showTopToast("Connected to " + name);
                 vibrate();
             }
@@ -1280,6 +1284,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 }
                 renderPairedDevicesUI();
                 updateStartButtonReadyState();
+                syncGyroAndMousePipelineState();
             }
 
             @Override
@@ -2159,6 +2164,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     protected void onPause() {
         super.onPause();
         stopGyroSensor();
+        if (mouseDispatcher != null) mouseDispatcher.setKeepAliveEnabled(false);
         if (landHoldTrackpadActive) {
             landHoldTrackpadActive = false;
             if (landKeyboardRows != null) landKeyboardRows.setAlpha(1.0f);
@@ -2169,9 +2175,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     @Override
     protected void onResume() {
         super.onResume();
-        if ((currentWorkspace == WS_MOUSE && isGyroSubMode) || (isLandscapeDeckOpen && landGyroActive)) {
-            startGyroSensor();
-        }
+        syncGyroAndMousePipelineState();
         syncConnectionStatusForCurrentMode();
         // Auto-recover Bluetooth HID link if Android suspended it while app was backgrounded
         if (currentMode == MODE_BLUETOOTH && !userExplicitlyDisconnectedBt && hidManager != null) {
@@ -2330,6 +2334,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         gyroInvertY = prefs.getBoolean(PREF_GYRO_INVERT_Y, false);
         gyroTiltScroll = prefs.getBoolean(PREF_GYRO_TILT_SCROLL, false);
         landVolMirrorClicks = prefs.getBoolean(PREF_LAND_VOL_CLICKS, true);
+        btMouseIntervalMs = prefs.getLong(PREF_BT_MOUSE_INTERVAL_MS, 14L);
 
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -2433,10 +2438,27 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             icons[i].setColorFilter(color);
         }
 
-        if (ws == WS_MOUSE && isGyroSubMode) {
+        syncGyroAndMousePipelineState();
+    }
+
+    private void syncGyroAndMousePipelineState() {
+        // Strict mutual exclusion: Gyroscope is COMPLETELY OFF whenever using Trackpad, Split, Keys, or Script.
+        // Only runs in Portrait Gyroscope tab OR in Landscape if the user explicitly toggled Gyro ON.
+        boolean shouldRunGyro = (isLandscapeDeckOpen && landGyroActive)
+                || (!isLandscapeDeckOpen && currentWorkspace == WS_MOUSE && isGyroSubMode);
+        if (shouldRunGyro) {
             startGyroSensor();
         } else {
             stopGyroSensor();
+        }
+
+        if (mouseDispatcher != null) {
+            // WiFi TCP_NODELAY runs at 125Hz (8ms); Bluetooth Classic uses anti-bloat pacing (default 14ms / ~71Hz)
+            mouseDispatcher.setTargetIntervalMs(currentMode == MODE_WIFI ? 8L : btMouseIntervalMs);
+            boolean btActivePointerSurface = (currentMode == MODE_BLUETOOTH)
+                    && hidManager != null && hidManager.isConnected()
+                    && (currentWorkspace == WS_MOUSE || currentWorkspace == WS_SPLIT || isLandscapeDeckOpen);
+            mouseDispatcher.setKeepAliveEnabled(btActivePointerSurface);
         }
     }
 
@@ -2962,11 +2984,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         mouseTabGyroText.setTextColor(gyColor);
         if (mouseTabGyroIcon != null) mouseTabGyroIcon.setColorFilter(gyColor);
 
-        if (gyro && currentWorkspace == WS_MOUSE) {
-            startGyroSensor();
-        } else {
-            stopGyroSensor();
-        }
+        syncGyroAndMousePipelineState();
     }
 
     private void updateNaturalScrollUi() {
@@ -3098,6 +3116,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             syncTrackpadGestureConfig();
             ((TextView) v).setText("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"));
         });
+        TextView rowRate = buildDialogActionRow(getBtReportRateLabel(), v -> {
+            btMouseIntervalMs = (btMouseIntervalMs == 14L) ? 10L : (btMouseIntervalMs == 10L ? 18L : 14L);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(PREF_BT_MOUSE_INTERVAL_MS, btMouseIntervalMs).apply();
+            syncGyroAndMousePipelineState();
+            ((TextView) v).setText(getBtReportRateLabel());
+        });
         TextView rowTest = buildDialogActionRow("Test mouse cursor wiggle (+24 / -24)", v -> {
             dialog.dismiss();
             testMouseCursorWiggle();
@@ -3108,8 +3132,15 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(row2f);
         container.addView(rowPinch);
         container.addView(row3f);
+        container.addView(rowRate);
         container.addView(rowTest);
         dialog.show();
+    }
+
+    private String getBtReportRateLabel() {
+        if (btMouseIntervalMs <= 10L) return "BT Report Rate: 100Hz Fast (10ms)";
+        if (btMouseIntervalMs >= 18L) return "BT Report Rate: 55Hz Anti-Lag (18ms)";
+        return "BT Report Rate: 71Hz Balanced (14ms · Recommended)";
     }
 
     private void testMouseCursorWiggle() {
@@ -3453,8 +3484,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         landBtnGyroToggle.setOnClickListener(v -> {
             landGyroActive = !landGyroActive;
             updateLandscapeGyroBadge();
-            if (landGyroActive) startGyroSensor();
-            else stopGyroSensor();
+            syncGyroAndMousePipelineState();
         });
 
         findViewById(R.id.land_sens_minus).setOnClickListener(v -> adjustLandscapeSensitivity(-0.2f));
@@ -3514,7 +3544,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         buildLandscapeKeyboardRows();
         updateLandscapeGyroBadge();
         updateLandscapeSensLabel();
-        if (landGyroActive) startGyroSensor();
+        syncGyroAndMousePipelineState();
     }
 
     private void exitLandscapeDeck() {
@@ -3526,9 +3556,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         landscapeDeckOverlay.setVisibility(View.GONE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        if (!(currentWorkspace == WS_MOUSE && isGyroSubMode)) {
-            stopGyroSensor();
-        }
+        syncGyroAndMousePipelineState();
     }
 
     private void adjustLandscapeSensitivity(float delta) {

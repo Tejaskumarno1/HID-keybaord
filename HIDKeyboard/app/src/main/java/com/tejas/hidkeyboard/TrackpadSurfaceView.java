@@ -70,9 +70,12 @@ public class TrackpadSurfaceView extends View {
     private int maxPointers = 0;
     private boolean movedEnough = false;
 
-    // Sub-pixel remainders prevent slow precision moves from rounding to 0
+    // Sub-pixel remainders & EMA velocity smoothing (zero GC pauses during swipes)
     private float fracDx = 0f;
     private float fracDy = 0f;
+    private float smoothVel = 0f;
+    private long lastInvalidateMs = 0L;
+    private long lastTelemetryMs = 0L;
 
     // Multi-finger state + 2-finger scroll momentum
     private float twoFingerLastX = 0f;
@@ -247,6 +250,7 @@ public class TrackpadSurfaceView extends View {
                 downY = lastY = touchY = event.getY();
                 fracDx = 0f;
                 fracDy = 0f;
+                smoothVel = 0f;
                 scrollAccumX = 0f;
                 scrollAccumY = 0f;
                 pinchAccum = 0f;
@@ -347,7 +351,7 @@ public class TrackpadSurfaceView extends View {
                     float y = event.getY();
                     float rawDx = x - lastX;
                     float rawDy = y - lastY;
-                    float dtMs = Math.max(4f, nowMs - lastMoveTimeMs);
+                    float dtMs = Math.max(4f, Math.min(32f, nowMs - lastMoveTimeMs));
                     lastMoveTimeMs = nowMs;
                     lastX = touchX = x;
                     lastY = touchY = y;
@@ -356,16 +360,18 @@ public class TrackpadSurfaceView extends View {
                         movedEnough = true;
                     }
 
-                    // Precision Touchpad velocity curve (dp per 16ms frame)
+                    // Smoothed Precision Touchpad velocity curve (prevents erratic dtMs spikes)
                     float distDp = (float) Math.hypot(rawDx, rawDy) / dp;
-                    float vel = distDp * (16f / dtMs);
+                    float instantVel = distDp * (16f / dtMs);
+                    smoothVel = (smoothVel == 0f) ? instantVel : (0.65f * smoothVel + 0.35f * instantVel);
+
                     float accel;
-                    if (vel < 2.0f) {
-                        accel = 0.72f; // Ultra-fine pixel accuracy for small buttons
-                    } else if (vel < 8.0f) {
-                        accel = 0.72f + ((vel - 2.0f) / 6.0f) * 0.68f; // Smooth ramp 0.72 -> 1.40
+                    if (smoothVel < 2.2f) {
+                        accel = 0.78f; // Ultra-fine pixel accuracy for small buttons
+                    } else if (smoothVel < 9.0f) {
+                        accel = 0.78f + ((smoothVel - 2.2f) / 6.8f) * 0.67f; // Smooth ramp 0.78 -> 1.45
                     } else {
-                        accel = Math.min(2.6f, 1.40f + (vel - 8.0f) * 0.08f); // Fast effortless sweep
+                        accel = Math.min(2.5f, 1.45f + (smoothVel - 9.0f) * 0.075f); // Effortless sweep
                     }
 
                     fracDx += (rawDx / dp) * pointerGain * accel * 1.55f;
@@ -377,10 +383,17 @@ public class TrackpadSurfaceView extends View {
 
                     if ((dx != 0 || dy != 0) && listener != null) {
                         listener.onCursorMove(dx, dy);
-                        telemetryText = String.format("dx:%+d  dy:%+d", dx, dy);
+                        if (nowMs - lastTelemetryMs >= 100L) {
+                            lastTelemetryMs = nowMs;
+                            telemetryText = "dx:" + dx + "  dy:" + dy;
+                        }
                     }
                 }
-                invalidate();
+                // Throttle reticle Canvas redraws to ~40fps so UI thread never steals CPU from touch dispatch
+                if (nowMs - lastInvalidateMs >= 24L) {
+                    lastInvalidateMs = nowMs;
+                    invalidate();
+                }
                 return true;
 
             case MotionEvent.ACTION_UP:

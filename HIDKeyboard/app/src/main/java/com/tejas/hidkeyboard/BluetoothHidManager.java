@@ -127,6 +127,7 @@ public class BluetoothHidManager {
 
     // Thread-safe state
     private final Object reportLock = new Object();
+    private final byte[] mouseReportBuf = new byte[4];
     private volatile BluetoothHidDevice hidDevice;
     private volatile BluetoothDevice connectedDevice;
     private volatile ConnectionCallback callback;
@@ -255,18 +256,19 @@ public class BluetoothHidManager {
                 HID_DESCRIPTOR
         );
 
-        BluetoothHidDeviceAppQosSettings qosSettings = null;
+        BluetoothHidDeviceAppQosSettings outQos = null;
         if (useQos) {
-            // Low-latency 7.5ms (7500us) L2CAP interval for responsive trackpad & gyroscope mouse
-            qosSettings = new BluetoothHidDeviceAppQosSettings(
+            // AOSP/Bluetooth-HID 1.1 recommended 11.25ms (11250us) outQoS (phone -> host).
+            // Keeping inQos null prevents Windows/macOS hosts from rejecting QoS negotiation.
+            outQos = new BluetoothHidDeviceAppQosSettings(
                     BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-                    1200, 12, 7500,
-                    7500, BluetoothHidDeviceAppQosSettings.MAX
+                    800, 9, 11250,
+                    11250, BluetoothHidDeviceAppQosSettings.MAX
             );
         }
         
         try {
-            boolean accepted = device.registerApp(sdpSettings, qosSettings, qosSettings, executor,
+            boolean accepted = device.registerApp(sdpSettings, null, outQos, executor,
                     new BluetoothHidDevice.Callback() {
                         @Override
                         public void onAppStatusChanged(BluetoothDevice pluggedDevice, boolean registered) {
@@ -591,18 +593,16 @@ public class BluetoothHidManager {
 
         boolean hScrollEmulate = (wheelH != 0 && wheelV == 0 && dx == 0 && dy == 0);
         int effWheel = hScrollEmulate ? wheelH : wheelV;
-        byte[] report = new byte[]{
-                (byte) (buttons & 0x07),
-                (byte) Math.max(-127, Math.min(127, dx)),
-                (byte) Math.max(-127, Math.min(127, dy)),
-                (byte) Math.max(-127, Math.min(127, effWheel))
-        };
         try {
             synchronized (reportLock) {
+                mouseReportBuf[0] = (byte) (buttons & 0x07);
+                mouseReportBuf[1] = (byte) Math.max(-127, Math.min(127, dx));
+                mouseReportBuf[2] = (byte) Math.max(-127, Math.min(127, dy));
+                mouseReportBuf[3] = (byte) Math.max(-127, Math.min(127, effWheel));
                 if (hScrollEmulate) {
                     hid.sendReport(device, 1, KeyboardTranslator.buildReport((byte) 0x02, (byte) 0x00));
                 }
-                boolean ok = hid.sendReport(device, 2, report);
+                boolean ok = hid.sendReport(device, 2, mouseReportBuf);
                 if (hScrollEmulate) {
                     hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
                 }
