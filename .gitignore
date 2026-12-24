@@ -1,0 +1,38 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local SDK & Gradle distributions (never commit)
+android-sdk/
+gradle-8.2/
+.gradle/
+**/build/
+HIDKeyboard/.gradle/
+HIDKeyboard/build/
+HIDKeyboard/app/build/
+
+# Machine-specific config
+local.properties
+HIDKeyboard/local.properties
+
+# Android Studio / IntelliJ / VS Code
+.idea/
+*.iml
+.vscode/
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

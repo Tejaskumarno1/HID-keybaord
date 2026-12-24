@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -61,7 +62,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String PREF_LAST_BT_MAC = "last_bt_mac";
     private static final String PREF_DELAY_MS = "delay_ms";
     private static final String PREF_FOCUS_SEC = "focus_sec";
-    private static final String PREF_NIGHT_MODE = "night_mode";
+    private static final String PREF_NIGHT_MODE = "night_mode_v2";
     private static final String PREF_SNIPPET_1 = "snippet_1";
     private static final String PREF_SNIPPET_2 = "snippet_2";
     private static final String PREF_SNIPPET_3 = "snippet_3";
@@ -213,7 +214,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        int savedNightMode = prefs.getInt(PREF_NIGHT_MODE, AppCompatDelegate.MODE_NIGHT_YES);
+        int savedNightMode = prefs.getInt(PREF_NIGHT_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         if (AppCompatDelegate.getDefaultNightMode() != savedNightMode) {
             AppCompatDelegate.setDefaultNightMode(savedNightMode);
         }
@@ -674,11 +675,21 @@ public class MainActivity extends AppCompatActivity {
 
     private void toggleGraphiteTheme() {
         int current = AppCompatDelegate.getDefaultNightMode();
-        int next = (current == AppCompatDelegate.MODE_NIGHT_NO)
-                ? AppCompatDelegate.MODE_NIGHT_YES
-                : AppCompatDelegate.MODE_NIGHT_NO;
+        int next;
+        if (current == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM || current == AppCompatDelegate.MODE_NIGHT_UNSPECIFIED) {
+            next = AppCompatDelegate.MODE_NIGHT_YES;
+        } else if (current == AppCompatDelegate.MODE_NIGHT_YES) {
+            next = AppCompatDelegate.MODE_NIGHT_NO;
+        } else {
+            next = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+        }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_NIGHT_MODE, next).apply();
         AppCompatDelegate.setDefaultNightMode(next);
+    }
+
+    private boolean isCurrentlyDarkTheme() {
+        int nightMask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMask == Configuration.UI_MODE_NIGHT_YES;
     }
 
     // ==================== MODE & CONNECTION ====================
@@ -1667,8 +1678,14 @@ public class MainActivity extends AppCompatActivity {
         });
 
         TextView themeBadge = sheet.findViewById(R.id.sd_theme_badge);
-        boolean isNight = AppCompatDelegate.getDefaultNightMode() != AppCompatDelegate.MODE_NIGHT_NO;
-        themeBadge.setText(isNight ? "Graphite dark" : "Graphite light");
+        int mode = AppCompatDelegate.getDefaultNightMode();
+        if (mode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM || mode == AppCompatDelegate.MODE_NIGHT_UNSPECIFIED) {
+            themeBadge.setText(isCurrentlyDarkTheme() ? "System (dark)" : "System (light)");
+        } else if (mode == AppCompatDelegate.MODE_NIGHT_YES) {
+            themeBadge.setText("Graphite dark");
+        } else {
+            themeBadge.setText("Graphite light");
+        }
         sheet.findViewById(R.id.sd_action_toggle_theme).setOnClickListener(v -> {
             dialog.dismiss();
             toggleGraphiteTheme();
