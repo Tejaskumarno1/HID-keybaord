@@ -175,17 +175,17 @@ public class NetworkManager {
     }
 
     /**
-     * Notify server that typing has started.
+     * Notify server that typing has started (always off the main thread).
      */
     public void notifyStart() {
-        sendRaw("__START__");
+        new Thread(() -> sendRaw("__START__")).start();
     }
 
     /**
-     * Notify server that typing has stopped.
+     * Notify server that typing has stopped (always off the main thread).
      */
     public void notifyStop() {
-        sendRaw("__STOP__");
+        new Thread(() -> sendRaw("__STOP__")).start();
     }
 
     public void disconnect() {

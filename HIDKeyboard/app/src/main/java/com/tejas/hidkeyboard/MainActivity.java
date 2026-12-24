@@ -2862,11 +2862,30 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
     }
 
+    private TextView buildDialogActionRow(String text, View.OnClickListener listener) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(getColorCompat(R.color.g_text_primary));
+        tv.setTextSize(13f);
+        tv.setPadding(dp(12), dp(11), dp(12), dp(11));
+        tv.setBackgroundResource(R.drawable.u_bg_raised);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        tv.setLayoutParams(lp);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setOnClickListener(listener);
+        return tv;
+    }
+
     private void showMouseSettingsDialog() {
+        ScrollView sv = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(18);
-        container.setPadding(pad, dp(10), pad, dp(4));
+        int pad = dp(16);
+        container.setPadding(pad, dp(10), pad, dp(10));
+        sv.addView(container);
 
         TextView gainLbl = new TextView(this);
         gainLbl.setText(String.format(Locale.US, "Pointer speed: %.1fx", trackpadGain));
@@ -2875,7 +2894,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(gainLbl);
 
         SeekBar gainBar = new SeekBar(this);
-        gainBar.setMax(30); // 0.5x .. 3.5x
+        gainBar.setMax(30);
         gainBar.setProgress(Math.round((trackpadGain - 0.5f) * 10f));
         gainBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -2896,7 +2915,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(scrollLbl);
 
         SeekBar scrollBar = new SeekBar(this);
-        scrollBar.setMax(35); // 0.5x .. 4.0x
+        scrollBar.setMax(35);
         scrollBar.setProgress(Math.round((trackpadScrollSpeed - 0.5f) * 10f));
         scrollBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -2910,40 +2929,51 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         });
         container.addView(scrollBar);
 
-        String[] items = {
-                "Natural scrolling: " + (isNaturalScroll ? "ON" : "OFF"),
-                "1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"),
-                "2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"),
-                "2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"),
-                "3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"),
-                "Test mouse cursor wiggle (+24 / -24)"
-        };
-
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Mouse & Multi-Gesture Settings")
-                .setView(container)
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) {
-                        isNaturalScroll = !isNaturalScroll;
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NATURAL_SCROLL, isNaturalScroll).apply();
-                        updateNaturalScrollUi();
-                    } else if (which == 1) {
-                        padTapClickEnabled = !padTapClickEnabled;
-                    } else if (which == 2) {
-                        padTwoFingerRightEnabled = !padTwoFingerRightEnabled;
-                    } else if (which == 3) {
-                        padPinchZoomEnabled = !padPinchZoomEnabled;
-                    } else if (which == 4) {
-                        padThreeFingerEnabled = !padThreeFingerEnabled;
-                    } else if (which == 5) {
-                        testMouseCursorWiggle();
-                        return;
-                    }
-                    syncTrackpadGestureConfig();
-                    showMouseSettingsDialog();
-                })
+                .setView(sv)
                 .setPositiveButton("Done", null)
-                .show();
+                .create();
+
+        TextView rowNat = buildDialogActionRow("Natural scrolling: " + (isNaturalScroll ? "ON" : "OFF"), v -> {
+            isNaturalScroll = !isNaturalScroll;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NATURAL_SCROLL, isNaturalScroll).apply();
+            updateNaturalScrollUi();
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("Natural scrolling: " + (isNaturalScroll ? "ON" : "OFF"));
+        });
+        TextView row1f = buildDialogActionRow("1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"), v -> {
+            padTapClickEnabled = !padTapClickEnabled;
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"));
+        });
+        TextView row2f = buildDialogActionRow("2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"), v -> {
+            padTwoFingerRightEnabled = !padTwoFingerRightEnabled;
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"));
+        });
+        TextView rowPinch = buildDialogActionRow("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"), v -> {
+            padPinchZoomEnabled = !padPinchZoomEnabled;
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"));
+        });
+        TextView row3f = buildDialogActionRow("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"), v -> {
+            padThreeFingerEnabled = !padThreeFingerEnabled;
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"));
+        });
+        TextView rowTest = buildDialogActionRow("Test mouse cursor wiggle (+24 / -24)", v -> {
+            dialog.dismiss();
+            testMouseCursorWiggle();
+        });
+
+        container.addView(rowNat);
+        container.addView(row1f);
+        container.addView(row2f);
+        container.addView(rowPinch);
+        container.addView(row3f);
+        container.addView(rowTest);
+        dialog.show();
     }
 
     private void testMouseCursorWiggle() {
@@ -3312,10 +3342,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void showLandscapeGyroSettingsDialog() {
+        ScrollView sv = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(18);
-        container.setPadding(pad, dp(12), pad, dp(8));
+        int pad = dp(16);
+        container.setPadding(pad, dp(10), pad, dp(10));
+        sv.addView(container);
 
         TextView sensLabel = new TextView(this);
         sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity: %.1fx", landGyroSensitivity));
@@ -3324,7 +3356,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(sensLabel);
 
         SeekBar sb = new SeekBar(this);
-        sb.setMax(25); // 0.5x .. 3.0x in 0.1 steps
+        sb.setMax(25);
         sb.setProgress(Math.round((landGyroSensitivity - 0.5f) * 10f));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -3341,55 +3373,59 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         });
         container.addView(sb);
 
-        String[] items = {
-                "Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"),
-                "Key tick sound & haptics: " + (keyFeedbackEnabled ? "ON" : "OFF"),
-                "Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"),
-                "Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"),
-                "Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"),
-                "Customize keyboard keys (Edit mode)",
-                "Reset custom keyboard to default"
-        };
-
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Landscape Gyro & Keyboard")
-                .setView(container)
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) {
-                        landAutoFreezeOnType = !landAutoFreezeOnType;
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_AUTOFREEZE, landAutoFreezeOnType).apply();
-                        showTopToast(landAutoFreezeOnType ? "Auto-freeze ON (350ms)" : "Gyro stays live while typing");
-                    } else if (which == 1) {
-                        keyFeedbackEnabled = !keyFeedbackEnabled;
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_KEY_FEEDBACK, keyFeedbackEnabled).apply();
-                        showTopToast(keyFeedbackEnabled ? "Key tick & haptics ON" : "Key tick & haptics OFF");
-                    } else if (which == 2) {
-                        gyroTiltScroll = !gyroTiltScroll;
-                        showTopToast(gyroTiltScroll ? "Tilt scroll ON" : "Tilt scroll OFF");
-                    } else if (which == 3) {
-                        gyroInvertY = !gyroInvertY;
-                        showTopToast(gyroInvertY ? "Invert Y ON" : "Invert Y OFF");
-                    } else if (which == 4) {
-                        landVolMirrorClicks = !landVolMirrorClicks;
-                        showTopToast(landVolMirrorClicks ? "Volume keys = L/R click" : "Volume keys normal");
-                    } else if (which == 5) {
-                        landEditMode = true;
-                        landBtnEditDone.setVisibility(View.VISIBLE);
-                        buildLandscapeKeyboardRows();
-                        showTopToast("Tap any key to remap it");
-                    } else if (which == 6) {
-                        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-                        SharedPreferences.Editor ed = prefs.edit();
-                        for (String k : prefs.getAll().keySet()) {
-                            if (k.startsWith(PREF_CUSTOM_KEY_PREFIX)) ed.remove(k);
-                        }
-                        ed.apply();
-                        buildLandscapeKeyboardRows();
-                        showTopToast("Custom keys reset");
-                    }
-                })
+                .setView(sv)
                 .setPositiveButton("Done", null)
-                .show();
+                .create();
+
+        container.addView(buildDialogActionRow(
+                "Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"), v -> {
+                    landAutoFreezeOnType = !landAutoFreezeOnType;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_AUTOFREEZE, landAutoFreezeOnType).apply();
+                    ((TextView) v).setText("Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"));
+                }));
+        container.addView(buildDialogActionRow(
+                "Key tick sound & haptics: " + (keyFeedbackEnabled ? "ON" : "OFF"), v -> {
+                    keyFeedbackEnabled = !keyFeedbackEnabled;
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_KEY_FEEDBACK, keyFeedbackEnabled).apply();
+                    ((TextView) v).setText("Key tick sound & haptics: " + (keyFeedbackEnabled ? "ON" : "OFF"));
+                }));
+        container.addView(buildDialogActionRow(
+                "Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"), v -> {
+                    gyroTiltScroll = !gyroTiltScroll;
+                    ((TextView) v).setText("Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"));
+                }));
+        container.addView(buildDialogActionRow(
+                "Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"), v -> {
+                    gyroInvertY = !gyroInvertY;
+                    ((TextView) v).setText("Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"));
+                }));
+        container.addView(buildDialogActionRow(
+                "Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"), v -> {
+                    landVolMirrorClicks = !landVolMirrorClicks;
+                    ((TextView) v).setText("Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"));
+                }));
+        container.addView(buildDialogActionRow("Customize keyboard keys (Edit mode)", v -> {
+            dialog.dismiss();
+            landEditMode = true;
+            landBtnEditDone.setVisibility(View.VISIBLE);
+            buildLandscapeKeyboardRows();
+            showTopToast("Tap any key to remap it");
+        }));
+        container.addView(buildDialogActionRow("Reset custom keyboard to default", v -> {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            SharedPreferences.Editor ed = prefs.edit();
+            for (String k : prefs.getAll().keySet()) {
+                if (k.startsWith(PREF_CUSTOM_KEY_PREFIX)) ed.remove(k);
+            }
+            ed.apply();
+            buildLandscapeKeyboardRows();
+            dialog.dismiss();
+            showTopToast("Custom keys reset");
+        }));
+
+        dialog.show();
     }
 
     private void buildLandscapeKeyboardRows() {
