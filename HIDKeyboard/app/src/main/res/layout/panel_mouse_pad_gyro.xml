@@ -289,14 +289,30 @@
                 android:id="@+id/pad_toggle_natural"
                 android:layout_width="wrap_content"
                 android:layout_height="30dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:gravity="center"
-                android:text="Natural scroll: ON"
+                android:text="Natural: ON"
                 android:textColor="@color/g_accent_ink"
                 android:textSize="11sp"
                 android:fontFamily="monospace"
                 android:background="@drawable/u_bg_keycap_latched"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <TextView
+                android:id="@+id/pad_btn_settings"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:gravity="center"
+                android:text="Settings"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
                 android:clickable="true"
                 android:focusable="true" />
 
@@ -395,6 +411,22 @@
                     android:textSize="11sp"
                     android:fontFamily="monospace" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/gyro_btn_settings"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:layout_marginEnd="6dp"
+                android:gravity="center"
+                android:text="Settings"
+                android:textColor="@color/g_text_primary"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_keycap"
+                android:clickable="true"
+                android:focusable="true" />
 
             <LinearLayout
                 android:id="@+id/gyro_btn_recenter"

@@ -33,9 +33,9 @@ public class BluetoothHidManager {
     private static final String TAG = "BluetoothHidManager";
     private volatile long keyPressReleaseGapMs = 8; // Configurable: 8ms fast, 16ms std, 25ms BlueZ
 
-    // 3-Report Composite HID Descriptor:
-    //   Report ID 1: 8-byte Boot Keyboard (Windows, Linux, macOS / MacBook)
-    //   Report ID 2: 5-byte Relative Mouse (buttons + X + Y + Vertical Wheel + Horizontal Pan)
+    // 3-Report Composite HID Descriptor (100% USB-IF standard for Windows, macOS & Linux):
+    //   Report ID 1: 8-byte Boot Keyboard
+    //   Report ID 2: 4-byte Standard Relative Mouse (3 buttons + X + Y + Wheel)
     //   Report ID 3: 2-byte Consumer Control (Volume, Mute, Play/Pause, Next/Prev, Brightness)
     private static final byte[] HID_DESCRIPTOR = new byte[]{
             // === Report ID 1: Keyboard ===
@@ -64,23 +64,23 @@ public class BluetoothHidManager {
             (byte) 0x81, 0x00,    //   Input (Data, Array)
             (byte) 0xC0,          // End Collection
 
-            // === Report ID 2: Relative Mouse + V/H Scroll ===
+            // === Report ID 2: Standard 4-Byte Relative Mouse ===
             0x05, 0x01,           // Usage Page (Generic Desktop)
             0x09, 0x02,           // Usage (Mouse)
             (byte) 0xA1, 0x01,    // Collection (Application)
+            (byte) 0x85, 0x02,    //   Report ID (2)
             0x09, 0x01,           //   Usage (Pointer)
             (byte) 0xA1, 0x00,    //   Collection (Physical)
-            (byte) 0x85, 0x02,    //     Report ID (2)
             0x05, 0x09,           //     Usage Page (Buttons)
             0x19, 0x01,           //     Usage Minimum (Button 1)
-            0x29, 0x05,           //     Usage Maximum (Button 5)
+            0x29, 0x03,           //     Usage Maximum (Button 3)
             0x15, 0x00,           //     Logical Minimum (0)
             0x25, 0x01,           //     Logical Maximum (1)
-            (byte) 0x95, 0x05,    //     Report Count (5)
+            (byte) 0x95, 0x03,    //     Report Count (3)
             0x75, 0x01,           //     Report Size (1)
             (byte) 0x81, 0x02,    //     Input (Data, Variable, Absolute)
             (byte) 0x95, 0x01,    //     Report Count (1)
-            0x75, 0x03,           //     Report Size (3)
+            0x75, 0x05,           //     Report Size (5)
             (byte) 0x81, 0x01,    //     Input (Constant)
             0x05, 0x01,           //     Usage Page (Generic Desktop)
             0x09, 0x30,           //     Usage (X)
@@ -90,13 +90,6 @@ public class BluetoothHidManager {
             0x25, 0x7F,           //     Logical Maximum (127)
             0x75, 0x08,           //     Report Size (8)
             (byte) 0x95, 0x03,    //     Report Count (3)
-            (byte) 0x81, 0x06,    //     Input (Data, Variable, Relative)
-            0x05, 0x0C,           //     Usage Page (Consumer)
-            0x0A, 0x38, 0x02,     //     Usage (AC Pan - Horizontal Scroll)
-            0x15, (byte) 0x81,    //     Logical Minimum (-127)
-            0x25, 0x7F,           //     Logical Maximum (127)
-            0x75, 0x08,           //     Report Size (8)
-            (byte) 0x95, 0x01,    //     Report Count (1)
             (byte) 0x81, 0x06,    //     Input (Data, Variable, Relative)
             (byte) 0xC0,          //   End Collection
             (byte) 0xC0,          // End Collection
@@ -348,12 +341,17 @@ public class BluetoothHidManager {
                             if (hid != null) {
                                 try {
                                     byte[] report;
+                                    byte replyId = (id == 0) ? (byte) 1 : id;
                                     if (type == BluetoothHidDevice.REPORT_TYPE_OUTPUT) {
                                         report = new byte[]{0x00};
+                                    } else if (replyId == 2) {
+                                        report = new byte[]{0, 0, 0, 0};
+                                    } else if (replyId == 3) {
+                                        report = new byte[]{0, 0};
                                     } else {
                                         report = KeyboardTranslator.buildEmptyReport();
                                     }
-                                    hid.replyReport(device, type, (byte) 1, report);
+                                    hid.replyReport(device, type, replyId, report);
                                 } catch (SecurityException e) {
                                     Log.e(TAG, "SecurityException in onGetReport", e);
                                 }
@@ -575,7 +573,7 @@ public class BluetoothHidManager {
     }
 
     /**
-     * Send a 5-byte relative mouse report (Report ID 2).
+     * Send a standard 4-byte relative mouse report (Report ID 2: buttons, dx, dy, wheel).
      * buttons: bit0=Left, bit1=Right, bit2=Middle.
      */
     public boolean sendMouseReport(int buttons, int dx, int dy, int wheelV, int wheelH) {
@@ -583,11 +581,10 @@ public class BluetoothHidManager {
         final BluetoothDevice device = connectedDevice;
         if (hid == null || device == null) return false;
         byte[] report = new byte[]{
-                (byte) (buttons & 0x1F),
+                (byte) (buttons & 0x07),
                 (byte) Math.max(-127, Math.min(127, dx)),
                 (byte) Math.max(-127, Math.min(127, dy)),
-                (byte) Math.max(-127, Math.min(127, wheelV)),
-                (byte) Math.max(-127, Math.min(127, wheelH))
+                (byte) Math.max(-127, Math.min(127, wheelV))
         };
         try {
             return hid.sendReport(device, 2, report);
@@ -641,7 +638,7 @@ public class BluetoothHidManager {
         if (hid != null && device != null) {
             try {
                 hid.sendReport(device, 1, KeyboardTranslator.buildEmptyReport());
-                hid.sendReport(device, 2, new byte[]{0, 0, 0, 0, 0});
+                hid.sendReport(device, 2, new byte[]{0, 0, 0, 0});
                 hid.sendReport(device, 3, new byte[]{0, 0});
             } catch (SecurityException e) {
                 Log.e(TAG, "Failed to release all keys", e);

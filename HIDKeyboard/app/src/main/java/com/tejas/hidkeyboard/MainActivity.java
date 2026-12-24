@@ -38,6 +38,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -173,6 +174,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean isGyroSubMode = false;
     private boolean isNaturalScroll = true;
     private float trackpadGain = 1.5f;
+    private float trackpadScrollSpeed = 1.5f;
+    private boolean padTapClickEnabled = true;
+    private boolean padTwoFingerRightEnabled = true;
+    private boolean padPinchZoomEnabled = true;
+    private boolean padThreeFingerEnabled = true;
     private boolean dragLocked = false;
     private long holdGapMs = 8L;
     private final boolean[] latchedMods = new boolean[4];
@@ -2656,6 +2662,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             }
 
             @Override
+            public void onMiddleTapClick() {
+                sendMouseClickAsync(0x04, "middle");
+            }
+
+            @Override
             public void onScroll(int wheelH, int wheelV) {
                 sendMouseMoveAsync(dragLocked ? 0x01 : 0x00, 0, 0, wheelV, wheelH);
             }
@@ -2668,6 +2679,23 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 } else {
                     sendLiveSpecialKey(zoomIn ? "Ctrl+" : "Ctrl-", (byte) 0x01, (byte) (zoomIn ? 0x2E : 0x2D),
                             zoomIn ? "CTRL_PLUS" : "CTRL_MINUS");
+                }
+            }
+
+            @Override
+            public void onThreeFingerSwipe(int dir) {
+                if (dir == TrackpadSurfaceView.SWIPE_UP) {
+                    if (isMacHost) sendLiveSpecialKey("Mission Ctrl", (byte) 0x01, (byte) 0x52, "MISSION_CTRL");
+                    else sendLiveSpecialKey("Task View", (byte) 0x08, (byte) 0x2B, "TASK_VIEW");
+                } else if (dir == TrackpadSurfaceView.SWIPE_DOWN) {
+                    if (isMacHost) sendLiveSpecialKey("App Expose", (byte) 0x01, (byte) 0x51, "ESC");
+                    else sendLiveSpecialKey("Show Desktop", (byte) 0x08, (byte) 0x07, "WIN_D");
+                } else if (dir == TrackpadSurfaceView.SWIPE_LEFT) {
+                    if (isMacHost) sendLiveSpecialKey("Desk ←", (byte) 0x01, (byte) 0x50, "DESK_LEFT");
+                    else sendLiveSpecialKey("Desk ←", (byte) 0x09, (byte) 0x50, "DESK_LEFT");
+                } else if (dir == TrackpadSurfaceView.SWIPE_RIGHT) {
+                    if (isMacHost) sendLiveSpecialKey("Desk →", (byte) 0x01, (byte) 0x4F, "DESK_RIGHT");
+                    else sendLiveSpecialKey("Desk →", (byte) 0x09, (byte) 0x4F, "DESK_RIGHT");
                 }
             }
         };
@@ -2727,6 +2755,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         padGain10.setOnClickListener(v -> setTrackpadGain(1.0f));
         padGain15.setOnClickListener(v -> setTrackpadGain(1.5f));
         padGain22.setOnClickListener(v -> setTrackpadGain(2.2f));
+        findViewById(R.id.pad_btn_settings).setOnClickListener(v -> showMouseSettingsDialog());
+        findViewById(R.id.gyro_btn_settings).setOnClickListener(v -> showMouseSettingsDialog());
 
         // Gyroscope controls
         findViewById(R.id.gyro_btn_recenter).setOnClickListener(v -> {
@@ -2813,9 +2843,130 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void updateNaturalScrollUi() {
         trackpadSurface.setNaturalScroll(isNaturalScroll);
         splitTrackpadSurface.setNaturalScroll(isNaturalScroll);
-        padToggleNatural.setText(isNaturalScroll ? "Natural scroll: ON" : "Natural scroll: OFF");
+        padToggleNatural.setText(isNaturalScroll ? "Natural: ON" : "Natural: OFF");
         padToggleNatural.setBackgroundResource(isNaturalScroll ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_keycap);
         padToggleNatural.setTextColor(getColorCompat(isNaturalScroll ? R.color.g_accent_ink : R.color.g_text_primary));
+    }
+
+    private void syncTrackpadGestureConfig() {
+        TrackpadSurfaceView[] pads = {trackpadSurface, splitTrackpadSurface};
+        for (TrackpadSurfaceView p : pads) {
+            if (p == null) continue;
+            p.setPointerGain(trackpadGain);
+            p.setScrollSpeed(trackpadScrollSpeed);
+            p.setNaturalScroll(isNaturalScroll);
+            p.setTapToClickEnabled(padTapClickEnabled);
+            p.setTwoFingerRightClickEnabled(padTwoFingerRightEnabled);
+            p.setPinchZoomEnabled(padPinchZoomEnabled);
+            p.setThreeFingerGesturesEnabled(padThreeFingerEnabled);
+        }
+    }
+
+    private void showMouseSettingsDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(18);
+        container.setPadding(pad, dp(10), pad, dp(4));
+
+        TextView gainLbl = new TextView(this);
+        gainLbl.setText(String.format(Locale.US, "Pointer speed: %.1fx", trackpadGain));
+        gainLbl.setTextColor(getColorCompat(R.color.g_text_primary));
+        gainLbl.setTextSize(13f);
+        container.addView(gainLbl);
+
+        SeekBar gainBar = new SeekBar(this);
+        gainBar.setMax(30); // 0.5x .. 3.5x
+        gainBar.setProgress(Math.round((trackpadGain - 0.5f) * 10f));
+        gainBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                setTrackpadGain(0.5f + progress * 0.1f);
+                gainLbl.setText(String.format(Locale.US, "Pointer speed: %.1fx", trackpadGain));
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        container.addView(gainBar);
+
+        TextView scrollLbl = new TextView(this);
+        scrollLbl.setPadding(0, dp(10), 0, 0);
+        scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed: %.1fx", trackpadScrollSpeed));
+        scrollLbl.setTextColor(getColorCompat(R.color.g_text_primary));
+        scrollLbl.setTextSize(13f);
+        container.addView(scrollLbl);
+
+        SeekBar scrollBar = new SeekBar(this);
+        scrollBar.setMax(35); // 0.5x .. 4.0x
+        scrollBar.setProgress(Math.round((trackpadScrollSpeed - 0.5f) * 10f));
+        scrollBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                trackpadScrollSpeed = 0.5f + progress * 0.1f;
+                syncTrackpadGestureConfig();
+                scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed: %.1fx", trackpadScrollSpeed));
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        container.addView(scrollBar);
+
+        String[] items = {
+                "Natural scrolling: " + (isNaturalScroll ? "ON" : "OFF"),
+                "1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"),
+                "2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"),
+                "2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"),
+                "3-Finger multi-gestures (Swipe/Mid): " + (padThreeFingerEnabled ? "ON" : "OFF"),
+                "Test mouse cursor wiggle (+24 / -24)"
+        };
+
+        new AlertDialog.Builder(this)
+                .setTitle("Mouse & Multi-Gesture Settings")
+                .setView(container)
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        isNaturalScroll = !isNaturalScroll;
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NATURAL_SCROLL, isNaturalScroll).apply();
+                        updateNaturalScrollUi();
+                    } else if (which == 1) {
+                        padTapClickEnabled = !padTapClickEnabled;
+                    } else if (which == 2) {
+                        padTwoFingerRightEnabled = !padTwoFingerRightEnabled;
+                    } else if (which == 3) {
+                        padPinchZoomEnabled = !padPinchZoomEnabled;
+                    } else if (which == 4) {
+                        padThreeFingerEnabled = !padThreeFingerEnabled;
+                    } else if (which == 5) {
+                        testMouseCursorWiggle();
+                        return;
+                    }
+                    syncTrackpadGestureConfig();
+                    showMouseSettingsDialog();
+                })
+                .setPositiveButton("Done", null)
+                .show();
+    }
+
+    private void testMouseCursorWiggle() {
+        liveInputExecutor.execute(() -> {
+            boolean ok = false;
+            if (currentMode == MODE_BLUETOOTH && hidManager != null && hidManager.isConnected()) {
+                ok = hidManager.sendMouseReport(0, 24, 0, 0, 0);
+                try { Thread.sleep(120); } catch (InterruptedException ignored) {}
+                hidManager.sendMouseReport(0, -24, 0, 0, 0);
+            } else if (currentMode == MODE_WIFI && networkManager != null && networkManager.isConnected()) {
+                ok = networkManager.sendMouseMove(24, 0);
+                try { Thread.sleep(120); } catch (InterruptedException ignored) {}
+                networkManager.sendMouseMove(-24, 0);
+            }
+            final boolean sentOk = ok;
+            mainHandler.post(() -> {
+                if (sentOk) {
+                    showTopToast("Sent mouse test (if BT didn't move, re-pair once)");
+                } else {
+                    showTopToast("Connect Bluetooth or WiFi first");
+                }
+            });
+        });
     }
 
     private void setTrackpadGain(float gain) {
@@ -3089,7 +3240,23 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         updateLandscapeGyroBadge();
     }
 
+    private void hideSoftKeyboardForcefully() {
+        try {
+            if (kbdLiveInput != null) kbdLiveInput.clearFocus();
+            if (splitLiveInput != null) splitLiveInput.clearFocus();
+            if (textInput != null) textInput.clearFocus();
+            if (ipInput != null) ipInput.clearFocus();
+            View focused = getCurrentFocus();
+            if (focused == null) focused = getWindow().getDecorView();
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null && focused != null) {
+                imm.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void enterLandscapeDeck() {
+        hideSoftKeyboardForcefully();
         isLandscapeDeckOpen = true;
         landEditMode = false;
         landBtnEditDone.setVisibility(View.GONE);
@@ -3098,7 +3265,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+        landscapeDeckOverlay.setFocusableInTouchMode(true);
         landscapeDeckOverlay.setVisibility(View.VISIBLE);
+        landscapeDeckOverlay.requestFocus();
+        mainHandler.postDelayed(this::hideSoftKeyboardForcefully, 200);
         buildLandscapeKeyboardRows();
         updateLandscapeGyroBadge();
         updateLandscapeSensLabel();
