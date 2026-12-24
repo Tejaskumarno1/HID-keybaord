@@ -1,6 +1,8 @@
-# HID Keyboard laptop companion v2.10
+# HID Keyboard laptop companion v2.11
 
 Bluetooth users can skip this package. Pair your Android phone directly with your laptop.
+
+Use the matching v2.11 phone and companion together for Caps Lock and modified navigation keys. The companion allows one phone at a time. Disconnect the current phone before switching.
 
 ## Wi-Fi setup
 

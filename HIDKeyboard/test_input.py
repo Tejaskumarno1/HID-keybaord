@@ -1,4 +1,5 @@
 """Run with python test_input.py and a JDK. No Android device or host input needed."""
+import sys
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -6,7 +7,7 @@ from tempfile import TemporaryDirectory
 SRC = Path(__file__).parent / "app/src/main/java/com/tejas/hidkeyboard"
 
 CHECK = """
-import com.tejas.hidkeyboard.*;
+package com.tejas.hidkeyboard;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -25,6 +26,24 @@ class InputCheck {
             return true;
         });
         try {
+            mouse.setTargetIntervalMs(2);
+            if (mouse.getTargetIntervalMs() != 2) throw new AssertionError();
+            mouse.setHeld(MouseDispatcher.TAP_DRAG, true);
+            mouse.setButtonBit(1, true);
+            mouse.setHeld(MouseDispatcher.LOCK, true);
+            mouse.setHeld(MouseDispatcher.TAP_DRAG, false);
+            mouse.setButtonBit(1, false);
+            if (mouse.getButtons() != 1) throw new AssertionError("Early release");
+            mouse.setHeld(MouseDispatcher.LOCK, false);
+            expect("1:0:0:0:0");
+            expect("0:0:0:0:0");
+            synchronized (mouse) {
+                for (int i = 0; i < 24; i++) mouse.click(2);
+            }
+            for (int i = 0; i < 24; i++) {
+                expect("2:0:0:0:0");
+                expect("0:0:0:0:0");
+            }
             mouse.setTargetIntervalMs(4);
             if (mouse.getTargetIntervalMs() != 4) throw new AssertionError();
             for (int i = 0; i < 50; i++) {
@@ -58,6 +77,32 @@ class InputCheck {
         } finally {
             mouse.shutdown();
         }
+        PointerMotion pointer = new PointerMotion();
+        for (int steps : new int[]{1, 10, 100, 200}) {
+            pointer.reset(0, 0, 0);
+            int x = 0, y = 0;
+            for (int i = 1; i <= steps; i++) {
+                pointer.sample(160f*i/steps, -80f*i/steps, i*200/steps, 2, 1, true);
+                x += pointer.dx;
+                y += pointer.dy;
+            }
+            if (x != 140 || y != -70) throw new AssertionError("Linear gain");
+            pointer.sample(0, 0, 201, 2, 1, true);
+            if (pointer.dx != -x || pointer.dy != -y) throw new AssertionError("Reversal");
+        }
+        pointer.reset(0, 0, 0);
+        pointer.sample(10, 0, 10, 1, 1, false);
+        int fast = pointer.dx;
+        pointer.reset(0, 0, 0);
+        pointer.sample(10, 0, 200, 1, 1, false);
+        if (fast <= pointer.dx) throw new AssertionError("Acceleration");
+        KeyboardTranslator.KeyReport key = KeyboardTranslator.getKeyReport('A');
+        byte[] report = KeyboardTranslator.buildReport(key.modifier, key.keyCode);
+        if (report.length != 8 || report[0] != 2 || report[2] != 4 ||
+            KeyboardTranslator.getKeyReport(' ').keyCode != 44 ||
+            !java.util.Arrays.equals(KeyboardTranslator.buildEmptyReport(), new byte[8])) {
+            throw new AssertionError("HID keyboard report");
+        }
         OneEuroFilter gyro = new OneEuroFilter(12f, 0.18f, 5f);
         gyro.filter(0, 0);
         float response = 0;
@@ -65,7 +110,29 @@ class InputCheck {
         if (response < 0.7f) throw new AssertionError("Slow filter response");
         gyro.reset();
         if (gyro.filter(0, 25000000L) != 0) throw new AssertionError("Residual motion");
-        System.out.println("PASS: clicks, drag, overflow, wheel axes, retries, gyro filter");
+        if (args.length > 0) {
+            for (long ms : new long[]{4, 2, 4, 2}) {
+                BlockingQueue<Long> times = new LinkedBlockingQueue<>();
+                MouseDispatcher probe = new MouseDispatcher((b,x,y,v,h) -> {
+                    times.offer(System.nanoTime());
+                    return true;
+                });
+                try {
+                    probe.setTargetIntervalMs(ms);
+                    probe.addMove(1, 0);
+                    long first = times.poll(1, TimeUnit.SECONDS), end = first;
+                    for (int i = 0; i < 250; i++) {
+                        probe.addMove(1, 0);
+                        end = times.poll(1, TimeUnit.SECONDS);
+                    }
+                    System.out.printf("JVM fake sink, %d ms target: %.1f reports/s%n",
+                            ms, 250e9 / (end - first));
+                } finally {
+                    probe.shutdown();
+                }
+            }
+        }
+        System.out.println("PASS: keyboard, motion, button ownership, clicks, drag, overflow, wheel axes, retries, gyro filter");
     }
 }
 """
@@ -84,5 +151,5 @@ public class SystemClock {
 }""")
         (root / "InputCheck.java").write_text(CHECK)
         run(["javac", "-encoding", "UTF-8", "-d", root, *root.glob("*.java"),
-             SRC / "MouseDispatcher.java", SRC / "OneEuroFilter.java"], check=True)
-        run(["java", "-cp", root, "InputCheck"], check=True, timeout=10)
+             SRC / "MouseDispatcher.java", SRC / "OneEuroFilter.java", SRC / "PointerMotion.java", SRC / "KeyboardTranslator.java"], check=True)
+        run(["java", "-cp", root, "com.tejas.hidkeyboard.InputCheck", *sys.argv[1:]], check=True, timeout=45)

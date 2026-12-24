@@ -24,6 +24,9 @@ public class MouseDispatcher {
     }
     private final ArrayDeque<Report> edges = new ArrayDeque<>();
     private int x, y, vertical, horizontal, buttons;
+    static final int TAP_DRAG = 1, LOCK = 2;
+    private int heldSources, physicalButtons;
+    private boolean horizontalTurn;
     private long interval = 4;
     private boolean keepAlive, stopped;
 
@@ -34,7 +37,7 @@ public class MouseDispatcher {
     }
 
     public synchronized void setTargetIntervalMs(long ms) {
-        interval = Math.max(4, Math.min(25, ms));
+        interval = Math.max(2, Math.min(25, ms));
         notifyAll();
     }
 
@@ -62,9 +65,21 @@ public class MouseDispatcher {
     }
 
     public synchronized void setButtonBit(int mask, boolean down) {
-        int next = down ? buttons | mask : buttons & ~mask;
+        physicalButtons = down ? physicalButtons | mask : physicalButtons & ~mask;
+        updateButtons();
+    }
+
+    public synchronized void setHeld(int source, boolean down) {
+        heldSources = down ? heldSources | source : heldSources & ~source;
+        updateButtons();
+    }
+
+    private void updateButtons() {
+        int next = physicalButtons | (heldSources == 0 ? 0 : 1);
         if (next == buttons) return;
-        if (edges.size() >= 32) edges.clear();
+        // Shed stale motion before dropping clicks if the transport is blocked.
+        if (edges.size() >= 32) edges.removeIf(r -> (r.dx | r.dy | r.v | r.h) != 0);
+        if (edges.size() >= 128) edges.clear();
         // Flush pre-click movement with the previous state, especially the end of a drag.
         while ((x | y | vertical | horizontal) != 0) edges.addLast(takeMotion());
         edges.addLast(new Report(next, 0, 0, 0, 0));
@@ -79,12 +94,20 @@ public class MouseDispatcher {
     }
 
     public synchronized int getButtons() { return buttons; }
-    public synchronized void clearAllButtons() { setButtonBit(7, false); }
+    public synchronized void clearAllButtons() {
+        heldSources = physicalButtons = 0;
+        updateButtons();
+    }
 
     private Report takeMotion() {
         int dx = clamp(x, 127), dy = clamp(y, 127), v = clamp(vertical, 127);
         // A horizontal wheel tick needs a separate Shift + wheel report on Bluetooth.
-        int h = (dx | dy | v) == 0 ? clamp(horizontal, 127) : 0;
+        int h = 0;
+        if (horizontal != 0 && (horizontalTurn || (dx | dy | v) == 0)) {
+            dx = dy = v = 0;
+            h = clamp(horizontal, 127);
+        }
+        horizontalTurn = horizontal != 0 && h == 0;
         x -= dx;
         y -= dy;
         vertical -= v;
@@ -96,16 +119,18 @@ public class MouseDispatcher {
         try { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY); }
         catch (SecurityException ignored) {}
         long last = -1000, backoff = 0, retryAt = 0;
-        int failures = 0;
+        int failures = 0, lastButtons = 0;
         while (true) {
             Report report;
             boolean edge;
             synchronized (this) {
-                if (stopped) return;
+                if (stopped) break;
                 long now = SystemClock.uptimeMillis();
                 edge = !edges.isEmpty();
                 boolean motion = (x | y | vertical | horizontal) != 0;
-                long due = edge ? now : motion ? last + interval + backoff : last + 900;
+                // A new click bypasses motion pacing. A congested link still gets recovery time.
+                long due = edge ? Math.max(now, last + backoff)
+                        : motion ? last + interval + backoff : last + 900;
                 long delay = Math.max(due, retryAt) - now;
                 boolean idle = !edge && !motion && !keepAlive;
                 if (idle || delay > 0) {
@@ -120,8 +145,9 @@ public class MouseDispatcher {
             boolean ok = sink.dispatchMouseMove(report.buttons, report.dx, report.dy, report.v, report.h);
             long end = SystemClock.uptimeMillis();
             if (ok) {
+                lastButtons = report.buttons;
                 failures = 0;
-                backoff = end - last > 6 ? Math.min(16, backoff + 2) : Math.max(0, backoff - 1);
+                backoff = end - last > 4 ? Math.min(16, backoff + 2) : Math.max(0, backoff - 1);
             } else {
                 backoff = Math.min(16, backoff + 4);
                 retryAt = end + backoff;
@@ -138,6 +164,8 @@ public class MouseDispatcher {
                 }
             }
         }
+        // Finish a drag on this worker's original transport before retiring it.
+        if (lastButtons != 0) sink.dispatchMouseMove(0, 0, 0, 0, 0);
     }
 
     public synchronized void shutdown() {

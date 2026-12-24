@@ -1,8 +1,15 @@
 # HID Keyboard v2.10 code review
 
-Reviewed [73a82fe](https://github.com/Tejaskumarno1/HID-keybaord/tree/73a82fe) on 25 December 2026. This report covers Android input, Bluetooth HID, Wi-Fi, the Python companion, USB, lifecycle, and packaging. All findings below are open in this release. Severity reflects user impact. Items marked **mock** were reproduced with simulated controllers. **Code** means the implementation establishes the behavior or risk. **Device** marks behavior that needs hardware confirmation.
+Reviewed [73a82fe](https://github.com/Tejaskumarno1/HID-keybaord/tree/73a82fe) on 25 December 2026. This report covers Android input, Bluetooth HID, Wi-Fi, the Python companion, USB, lifecycle, and packaging. The findings describe v2.10 at the time of review. Severity reflects user impact. Items marked **mock** were reproduced with simulated controllers. **Code** means the implementation establishes the behavior or risk. **Device** marks behavior that needs hardware confirmation.
 
 **Start with the Wi-Fi trust and disconnect issues.** Use Bluetooth for direct pairing. Run the companion only on a trusted private network and close it after use. Preserve the full-width keyboard and its long-press gesture through fixes.
+
+## v2.11 follow-up
+
+- **02, 07 and 08** - The companion now releases held mouse buttons on disconnect and accepts one active client. Space, Caps Lock and Shift+Left passed simulated tests. The script shortcuts now use named commands. Wi-Fi brightness and host-specific behavior remain open.
+- **03, 04 and 16** - Mode switches retire the previous pointer worker. Live jobs check a session number. Bluetooth keyboard actions share a lock with Shift-wheel, retry failed releases and use the normal release reports during cleanup. Verify in-flight reconnects, cancellation, overlapping scripts and disconnects on devices.
+- **10 through 13** - Left-button holds have separate ownership. The dispatcher alternates pending wheel axes and sheds motion before clicks under overload. Hidden pads cancel gestures. The keyboard invalidates overlapping touches when a hold activates. Extreme congestion and physical multi-touch behavior still need testing.
+- **19 and 20** - The README includes a repeatable local scheduling benchmark. This does not measure radio or end-to-end latency. The remaining review items, especially Wi-Fi authentication, are still open.
 
 ## High priority
 

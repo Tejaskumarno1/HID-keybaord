@@ -70,12 +70,12 @@ public class TrackpadSurfaceView extends View {
     private float touchY = -1f;
     private boolean touching = false;
 
-    private float lastX = 0f;
-    private float lastY = 0f;
     private float downX = 0f;
     private float downY = 0f;
     private long downTimeMs = 0L;
-    private long lastMoveTimeMs = 0L;
+    private final PointerMotion pointer = new PointerMotion();
+    private boolean linear;
+    public void setLinear(boolean enabled) { linear = enabled; }
     private long lastTapUpTimeMs = 0L;
     private float lastTapUpX = 0f;
     private float lastTapUpY = 0f;
@@ -85,9 +85,6 @@ public class TrackpadSurfaceView extends View {
     private boolean movedEnough = false;
 
     // Sub-pixel remainders & EMA velocity smoothing (zero GC pauses during swipes)
-    private float fracDx = 0f;
-    private float fracDy = 0f;
-    private float smoothVel = 0f;
     private long lastInvalidateMs = 0L;
     private long lastTelemetryMs = 0L;
 
@@ -241,15 +238,29 @@ public class TrackpadSurfaceView extends View {
         }
     }
 
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
+    public void cancelGesture() {
+        touching = edgeGlidingNow = false;
+        lastTapUpTimeMs = 0;
+        scrollVelY = 0f;
         uiHandler.removeCallbacks(inertiaRunnable);
         uiHandler.removeCallbacks(edgeGlideRunnable);
         if (tapDragActive && listener != null) {
             tapDragActive = false;
             listener.onTapDragStateChanged(false);
         }
+        invalidate();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && uiHandler != null) cancelGesture();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelGesture();
+        super.onDetachedFromWindow();
         if (gridCacheBitmap != null) {
             gridCacheBitmap.recycle();
             gridCacheBitmap = null;
@@ -334,6 +345,7 @@ public class TrackpadSurfaceView extends View {
         int action = event.getActionMasked();
         int count = event.getPointerCount();
         long nowMs = event.getEventTime();
+        if (!touching && action != MotionEvent.ACTION_DOWN) return true;
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
@@ -349,12 +361,10 @@ public class TrackpadSurfaceView extends View {
                 maxPointers = 1;
                 movedEnough = false;
                 multiFingerTriggered = false;
-                downTimeMs = lastMoveTimeMs = nowMs;
-                downX = lastX = touchX = event.getX();
-                downY = lastY = touchY = event.getY();
-                fracDx = 0f;
-                fracDy = 0f;
-                smoothVel = 0f;
+                downTimeMs = nowMs;
+                downX = touchX = event.getX();
+                downY = touchY = event.getY();
+                pointer.reset(downX, downY, nowMs);
                 scrollAccumX = 0f;
                 scrollAccumY = 0f;
                 pinchAccum = 0f;
@@ -516,28 +526,20 @@ public class TrackpadSurfaceView extends View {
                 } else if (count == 1 && maxPointers == 1) {
                     float x = event.getX();
                     float y = event.getY();
-                    float rawDx = x - lastX;
-                    float rawDy = y - lastY;
-                    float dtMs = Math.max(4f, Math.min(32f, nowMs - lastMoveTimeMs));
-                    lastMoveTimeMs = nowMs;
-                    lastX = touchX = x;
-                    lastY = touchY = y;
-
-                    if (Math.hypot(x - downX, y - downY) > 6f * dp) {
-                        movedEnough = true;
+                    touchX = x;
+                    touchY = y;
+                    int dx = 0, dy = 0;
+                    // Keep the path of a batched reversal without emitting a burst of reports.
+                    int history = event.getHistorySize();
+                    for (int i = 0; i <= history; i++) {
+                        float px = i == history ? x : event.getHistoricalX(i);
+                        float py = i == history ? y : event.getHistoricalY(i);
+                        long time = i == history ? nowMs : event.getHistoricalEventTime(i);
+                        if (Math.hypot(px - downX, py - downY) > 4f * dp) movedEnough = true;
+                        pointer.sample(px, py, time, dp, pointerGain, linear);
+                        dx += pointer.dx;
+                        dy += pointer.dy;
                     }
-
-                    float speed = (float) Math.hypot(rawDx, rawDy) / (dp * dtMs);
-                    float blend = dtMs / (dtMs + 9f);
-                    smoothVel += blend * (speed - smoothVel);
-                    float scale = pointerScale(smoothVel, pointerGain) / dp;
-                    fracDx += rawDx * scale;
-                    fracDy += rawDy * scale;
-                    int dx = (int) fracDx;
-                    int dy = (int) fracDy;
-                    fracDx -= dx;
-                    fracDy -= dy;
-
                     if ((dx != 0 || dy != 0) && listener != null) {
                         listener.onCursorMove(dx, dy);
                         if (nowMs - lastTelemetryMs >= 100L) {
@@ -601,12 +603,6 @@ public class TrackpadSurfaceView extends View {
                 return true;
         }
         return super.onTouchEvent(event);
-    }
-
-    // Speed in dp/ms. Smoothly approach maximum gain without a discontinuity.
-    static float pointerScale(float speed, float gain) {
-        float squared = speed * speed;
-        return gain * (1.1f + 3.5f * squared / (squared + 0.36f));
     }
 
     private float distance(float x0, float y0, float x1, float y1) {

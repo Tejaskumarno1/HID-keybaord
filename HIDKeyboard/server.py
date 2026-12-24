@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-HID Keyboard & Mouse Companion Server (WiFi LAN v2.10)
+HID Keyboard & Mouse Companion Server (WiFi LAN v2.11)
 =====================================================
 Run this on your laptop (Windows, macOS / MacBook, or Linux).
 Your phone connects over TCP_NODELAY (port 7654) and streams:
@@ -47,6 +47,7 @@ BUTTON_MAP = {
 
 SINGLE_KEYS = {
     "ESC": Key.esc,
+    "CAPS": Key.caps_lock,
     "TAB": Key.tab,
     "ENTER": Key.enter,
     "BKSP": Key.backspace,
@@ -138,7 +139,7 @@ def handle_char_with_mod(mod_mask, ch):
         press_combo(mods + [ch])
 
 
-def handle_control(text):
+def handle_control(text, held_buttons):
     if text.startswith("__MOUSE_MOVE__:"):
         parts = text.split(":")
         if len(parts) == 3:
@@ -156,8 +157,10 @@ def handle_control(text):
             btn = BUTTON_MAP.get(parts[1], Button.left)
             if parts[2] == "1":
                 mouse.press(btn)
+                held_buttons.add(btn)
             else:
                 mouse.release(btn)
+                held_buttons.discard(btn)
         return True
 
     if text.startswith("__MOUSE_SCROLL__:"):
@@ -168,7 +171,12 @@ def handle_control(text):
 
     if text.startswith("__COMBO__:"):
         name = text.split(":", 1)[1]
-        if name in SINGLE_KEYS and SINGLE_KEYS[name] is not None:
+        if name.startswith("MOD_"):
+            _, mask, key_name = name.split("_", 2)
+            key = SINGLE_KEYS.get(key_name)
+            if key is not None:
+                handle_char_with_mod(int(mask), key)
+        elif name in SINGLE_KEYS and SINGLE_KEYS[name] is not None:
             k = SINGLE_KEYS[name]
             keyboard.press(k)
             keyboard.release(k)
@@ -202,6 +210,7 @@ def handle_client(conn, addr, required_pin=None):
     except OSError:
         pass
     print(f"\n[CONNECTED] Phone {addr[0]}:{addr[1]} (Host OS: {platform.system()})")
+    held_buttons = set()
     total_typed = 0
     buffer = b""
     authenticated = required_pin is None
@@ -236,7 +245,7 @@ def handle_client(conn, addr, required_pin=None):
                 if text == "__STOP__":
                     print(f"[STOP] Total typed: {total_typed} chars")
                     continue
-                if text.startswith("__") and handle_control(text):
+                if text.startswith("__") and handle_control(text, held_buttons):
                     continue
                 for char in text:
                     try:
@@ -260,6 +269,11 @@ def handle_client(conn, addr, required_pin=None):
     except Exception as e:
         print(f"[ERR] {e}")
     finally:
+        for button in held_buttons:
+            try:
+                mouse.release(button)
+            except Exception as error:
+                print(f"[WARN] Mouse release failed: {error}")
         conn.close()
         print(f"[DISCONNECTED] Total typed: {total_typed} chars")
 
@@ -273,7 +287,7 @@ def main():
 
     local_ip = get_local_ip()
     print("=" * 58)
-    print("  HID Keyboard & Mouse Companion Server (WiFi LAN v2.10)")
+    print("  HID Keyboard & Mouse Companion Server (WiFi LAN v2.11)")
     print("=" * 58)
     print(f"  Host OS:     {platform.system()}")
     print(f"  Laptop IP:   {local_ip}")
@@ -290,13 +304,18 @@ def main():
         print(f"[ERR] Cannot bind {args.host}:{args.port}: {e}")
         sys.exit(1)
 
+    active = None
     server.listen(1)
     print(f"Waiting for phone on port {args.port}...\n")
     try:
         while True:
             conn, addr = server.accept()
-            t = threading.Thread(target=handle_client, args=(conn, addr, args.pin), daemon=True)
-            t.start()
+            # One controller owns the laptop until its held inputs are released.
+            if active is not None and active.is_alive():
+                conn.close()
+                continue
+            active = threading.Thread(target=handle_client, args=(conn, addr, args.pin), daemon=True)
+            active.start()
     except KeyboardInterrupt:
         print("\nServer stopped.")
     finally:

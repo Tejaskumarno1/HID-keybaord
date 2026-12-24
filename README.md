@@ -6,12 +6,22 @@ Built with a **Graphite & Signal Amber** bench-instrument interface that **autom
 
 ---
 
-## Input settings in v2.10
+## Input settings in v2.11
 
 - Tap a character or Space to type on release. Hold for 180 ms to move the cursor across the full keyboard. A deliberate swipe can activate it sooner.
-- In Mouse settings, tap **BT Report Rate** to cycle through 4, 8, 10, 14 and 18 ms. New installs start at 4 ms. Upgrades keep saved preferences. Try 8 or 14 ms if the pointer stutters. The setting controls report spacing, not measured latency.
+- In Mouse settings, tap **BT Report Rate** to cycle through 2, 4, 8, 10, 14 and 18 ms. New installs start at 2 ms. Upgrades keep saved preferences. Try 4, 8 or 14 ms if the pointer stutters. The setting controls report spacing, not measured latency.
+- Tap the landscape sensitivity value for keyboard settings. Choose a 120, 180 or 240 ms hold. Choose **Linear** for a fixed cursor distance per finger movement or **Accelerated** for faster sweeps. This setting is shared by all trackpads.
+- In Keys, tap the hold indicator to cycle Bluetooth key duration. Increase it if your host misses taps.
 - In Gyroscope, hold the horizon or steering button to move. Release to pause. Phones without a working rotation sensor can use tilt control when gravity or acceleration data is available.
-- Bluetooth needs no laptop software. For Wi-Fi, see the [laptop package](https://github.com/Tejaskumarno1/HID-keybaord/releases/download/v2.10/HIDKeyboard-Companion-v2.10.zip). Use a private, trusted network only. The default companion accepts input from anyone who can reach its listening port.
+- Bluetooth needs no laptop software. For Wi-Fi, see the [laptop package](https://github.com/Tejaskumarno1/HID-keybaord/releases/download/v2.11/HIDKeyboard-Companion-v2.11.zip). Use a private, trusted network only. The default companion accepts input from anyone who can reach its listening port.
+
+## Performance checks
+
+From the HIDKeyboard folder, run `python test_input.py --benchmark` with a JDK and `python test_companion.py` with Python 3. The first checks the dispatcher against an in-memory sink. The second simulates desktop input without sending real keystrokes.
+
+A Windows JVM run with 250 intervals per trial measured 225.8 and 224.3 reports/s at 4 ms, and 397.5 and 411.9 at 2 ms. This measures scheduling only. Actual phone-to-screen latency remains unmeasured.
+
+The [Android HID API](https://developer.android.com/reference/android/bluetooth/BluetoothHidDeviceAppQosSettings) accepts an outgoing best-effort [L2CAP traffic request](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-61/out/en/host/logical-link-control-and-adaptation-protocol-specification.html). v2.11 requests 8,000 octets/s and a 4 ms latency budget. The radio and host determine actual delivery. The app retries registration without custom QoS if rejected. Both trackpads consume [historical touch coordinates](https://developer.android.com/reference/android/view/MotionEvent) when Android batches movement.
 
 ## Screenshots
 
@@ -34,7 +44,7 @@ Built with a **Graphite & Signal Amber** bench-instrument interface that **autom
 Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejaskumarno1/HID-keybaord/releases) (APKs are excluded from the Git source tree).
 
 1. Open the [latest release](https://github.com/Tejaskumarno1/HID-keybaord/releases/latest).
-2. Download `HIDKeyboard-v2.10.apk` onto your Android device (Android 9+).
+2. Download `HIDKeyboard-v2.11.apk` onto your Android device (Android 9+).
 3. Install the APK (allow installation from unknown sources if prompted).
 
 ---
@@ -55,7 +65,7 @@ Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejasku
 
 - **Automatic System Theme**: Follows your phone's Light / Dark setting automatically (`MODE_NIGHT_FOLLOW_SYSTEM`), with optional manual cycle in **Speed Dial**.
 - **Per-Host macOS / MacBook & Windows / Linux Keymaps**: Tap the header `macOS` / `Win/Lin` pill to switch keymaps (remembered automatically per paired Bluetooth host or WiFi IP).
-- **Manual Live Keyboard**: Real-time IME pass-through bypassing Android spellcheck lag, configurable `4ms / 8ms / 16ms / 25ms` HID hold gap, sticky/latching modifiers (`⌘ Cmd / ⌥ Opt / ⌃ Ctrl / ⇧ Shift` or `Ctrl / Alt / Shift / Win`), MacBook media/brightness row (`Prev / Play / Next / Br− / Br+ / Mute / Vol− / Vol+`), and 30 Hz hold-to-repeat arrows & Backspace.
+- **Manual Live Keyboard**: Real-time IME pass-through bypassing Android spellcheck lag, configurable Bluetooth key hold of 2, 4, 8, 16 or 25 ms (USB minimum 4 ms), sticky/latching modifiers (`⌘ Cmd / ⌥ Opt / ⌃ Ctrl / ⇧ Shift` or `Ctrl / Alt / Shift / Win`), MacBook media/brightness row (`Prev / Play / Next / Br− / Br+ / Mute / Vol− / Vol+`), and 30 Hz hold-to-repeat arrows & Backspace.
 - **Multi-Touch Trackpad**: Calibrated dot-grid surface with 1-finger move/tap-click, 2-finger right-click, 2-finger vertical & horizontal scroll (with **Natural Scroll** toggle), 2-finger **Pinch-to-Zoom**, OS gesture shortcuts (`Mission Ctrl / Desk ← / Desk → / Spotlight` or `Task View / Start`), vertical scroll strip, and `Left / Mid / Drag Lock / Right` buttons.
 - **Gyroscope Air-Mouse**: Calibrated Pitch/Yaw horizon reticle with **One-Euro adaptive smoothing filter**, **Hold-to-Steer** clutch (zero drift), `Zero` recenter, `Invert Y`, `Tilt scroll`, and **Presentation Slides mode** (Volume Up/Down = Next/Prev slide or Left/Right click).
 - **Split-Deck Hybrid**: Simultaneous upper trackpad + lower live keyboard with `Esc / Tab / Bksp / Return` and arrow cluster.
