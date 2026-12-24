@@ -2,204 +2,146 @@ package com.tejas.hidkeyboard;
 
 import android.os.Process;
 import android.os.SystemClock;
+import java.util.ArrayDeque;
 
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-
-/**
- * Anti-bloat, adaptive-pacing coalescing mouse report dispatcher (v2.8).
- *  - Strictly 1 HID report per slot (eliminates Bluetooth L2CAP TX buffer bloat)
- *  - Transport-aware cadence: 14ms (~71Hz) for Bluetooth Classic, 8ms (125Hz) for WiFi LAN
- *  - Dynamic congestion backoff when Binder sendReport() stalls or returns false
- *  - Optional 900ms Sniff-Mode anti-sleep keepalive while Trackpad is active on Bluetooth
- *  - Unified atomic button bitmask (LMB/RMB/Mid/DragLock never clobber each other)
- */
+/** Coalesce motion only between button changes. Never block touch callbacks on transport I/O. */
 public class MouseDispatcher {
-
     public interface TransportSink {
         boolean dispatchMouseMove(int buttons, int dx, int dy, int wheelV, int wheelH);
     }
 
     private final TransportSink sink;
-    private final AtomicInteger pendingDx = new AtomicInteger(0);
-    private final AtomicInteger pendingDy = new AtomicInteger(0);
-    private final AtomicInteger pendingWheelV = new AtomicInteger(0);
-    private final AtomicInteger pendingWheelH = new AtomicInteger(0);
-    private final AtomicInteger currentButtons = new AtomicInteger(0);
-    private final AtomicBoolean buttonDirty = new AtomicBoolean(false);
-    private final AtomicBoolean keepAliveEnabled = new AtomicBoolean(false);
-    private final AtomicBoolean running = new AtomicBoolean(true);
-    private final Object wakeLock = new Object();
     private final Thread worker;
-
-    private volatile long targetIntervalMs = 14L; // 14ms (~71Hz) BT Classic sweet spot; 8ms on WiFi
-    private static final long KEEPALIVE_IDLE_MS = 900L;
+    private static final class Report {
+        final int buttons, dx, dy, v, h;
+        Report(int buttons, int dx, int dy, int v, int h) {
+            this.buttons = buttons;
+            this.dx = dx;
+            this.dy = dy;
+            this.v = v;
+            this.h = h;
+        }
+    }
+    private final ArrayDeque<Report> edges = new ArrayDeque<>();
+    private int x, y, vertical, horizontal, buttons;
+    private long interval = 4;
+    private boolean keepAlive, stopped;
 
     public MouseDispatcher(TransportSink sink) {
         this.sink = sink;
-        this.worker = new Thread(this::runLoop, "HID-MouseDispatcher");
-        this.worker.start();
+        worker = new Thread(this::runLoop, "HID-MouseDispatcher");
+        worker.start();
     }
 
-    public void setTargetIntervalMs(long intervalMs) {
-        this.targetIntervalMs = Math.max(8L, Math.min(25L, intervalMs));
+    public synchronized void setTargetIntervalMs(long ms) {
+        interval = Math.max(4, Math.min(25, ms));
+        notifyAll();
     }
 
-    public long getTargetIntervalMs() {
-        return targetIntervalMs;
+    public synchronized long getTargetIntervalMs() { return interval; }
+
+    public synchronized void setKeepAliveEnabled(boolean enabled) {
+        keepAlive = enabled;
+        notifyAll();
     }
 
-    public void setKeepAliveEnabled(boolean enabled) {
-        boolean prev = keepAliveEnabled.getAndSet(enabled);
-        if (enabled && !prev) {
-            signal();
-        }
+    private static int clamp(int value, int limit) {
+        return Math.max(-limit, Math.min(limit, value));
     }
 
-    public void addMove(int dx, int dy) {
-        if (dx != 0) pendingDx.addAndGet(dx);
-        if (dy != 0) pendingDy.addAndGet(dy);
-        signal();
+    public synchronized void addMove(int dx, int dy) {
+        x = clamp(x + dx, 381);
+        y = clamp(y + dy, 381);
+        notifyAll();
     }
 
-    public void addScroll(int wheelV, int wheelH) {
-        if (wheelV != 0) pendingWheelV.addAndGet(wheelV);
-        if (wheelH != 0) pendingWheelH.addAndGet(wheelH);
-        signal();
+    public synchronized void addScroll(int v, int h) {
+        vertical = clamp(vertical + v, 254);
+        horizontal = clamp(horizontal + h, 254);
+        notifyAll();
     }
 
-    public void setButtonBit(int mask, boolean down) {
-        int prev, next;
-        do {
-            prev = currentButtons.get();
-            next = down ? (prev | mask) : (prev & ~mask);
-        } while (!currentButtons.compareAndSet(prev, next));
-        buttonDirty.set(true);
-        signal();
+    public synchronized void setButtonBit(int mask, boolean down) {
+        int next = down ? buttons | mask : buttons & ~mask;
+        if (next == buttons) return;
+        if (edges.size() >= 32) edges.clear();
+        // Flush pre-click movement with the previous state, especially the end of a drag.
+        while ((x | y | vertical | horizontal) != 0) edges.addLast(takeMotion());
+        edges.addLast(new Report(next, 0, 0, 0, 0));
+        buttons = next;
+        notifyAll();
     }
 
-    public int getButtons() {
-        return currentButtons.get();
+    public synchronized void click(int mask) {
+        if ((buttons & mask) != 0) return;
+        setButtonBit(mask, true);
+        setButtonBit(mask, false);
     }
 
-    public void clearAllButtons() {
-        currentButtons.set(0);
-        buttonDirty.set(true);
-        signal();
-    }
+    public synchronized int getButtons() { return buttons; }
+    public synchronized void clearAllButtons() { setButtonBit(7, false); }
 
-    private void signal() {
-        synchronized (wakeLock) {
-            wakeLock.notify();
-        }
+    private Report takeMotion() {
+        int dx = clamp(x, 127), dy = clamp(y, 127), v = clamp(vertical, 127);
+        // A horizontal wheel tick needs a separate Shift + wheel report on Bluetooth.
+        int h = (dx | dy | v) == 0 ? clamp(horizontal, 127) : 0;
+        x -= dx;
+        y -= dy;
+        vertical -= v;
+        horizontal -= h;
+        return new Report(buttons, dx, dy, v, h);
     }
 
     private void runLoop() {
-        try {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
-        } catch (Exception ignored) {}
-
-        long lastSendMs = 0L;
-        long backoffMs = 0L;
-
-        while (running.get()) {
-            int dx = pendingDx.getAndSet(0);
-            int dy = pendingDy.getAndSet(0);
-            int wv = pendingWheelV.getAndSet(0);
-            int wh = pendingWheelH.getAndSet(0);
-            boolean btnChanged = buttonDirty.getAndSet(false);
-
-            if (dx != 0 || dy != 0 || wv != 0 || wh != 0 || btnChanged) {
-                long effectiveInterval = targetIntervalMs + backoffMs;
+        try { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY); }
+        catch (SecurityException ignored) {}
+        long last = -1000, backoff = 0, retryAt = 0;
+        int failures = 0;
+        while (true) {
+            Report report;
+            boolean edge;
+            synchronized (this) {
+                if (stopped) return;
                 long now = SystemClock.uptimeMillis();
-                long waitMs = effectiveInterval - (now - lastSendMs);
-
-                // Button transitions fire immediately; cursor/scroll coalesces to 1 packet per slot
-                if (waitMs > 0 && !btnChanged) {
-                    try {
-                        Thread.sleep(waitMs);
-                    } catch (InterruptedException e) {
-                        if (!running.get()) break;
-                    }
-                    dx += pendingDx.getAndSet(0);
-                    dy += pendingDy.getAndSet(0);
-                    wv += pendingWheelV.getAndSet(0);
-                    wh += pendingWheelH.getAndSet(0);
-                    if (buttonDirty.getAndSet(false)) {
-                        btnChanged = true;
-                    }
+                edge = !edges.isEmpty();
+                boolean motion = (x | y | vertical | horizontal) != 0;
+                long due = edge ? now : motion ? last + interval + backoff : last + 900;
+                long delay = Math.max(due, retryAt) - now;
+                boolean idle = !edge && !motion && !keepAlive;
+                if (idle || delay > 0) {
+                    try { wait(idle ? 0 : delay); }
+                    catch (InterruptedException ignored) { return; }
+                    continue;
                 }
+                report = edge ? edges.removeFirst() : takeMotion();
+            }
 
-                // Strictly 1 packet per slot: clamp to [-127, 127] and return any overflow to pending
-                int stepX = Math.max(-127, Math.min(127, dx));
-                int stepY = Math.max(-127, Math.min(127, dy));
-                int stepWV = Math.max(-127, Math.min(127, wv));
-                int stepWH = Math.max(-127, Math.min(127, wh));
-                int remX = dx - stepX;
-                int remY = dy - stepY;
-                int remWV = wv - stepWV;
-                int remWH = wh - stepWH;
-
-                long t0 = SystemClock.uptimeMillis();
-                boolean sent = sink.dispatchMouseMove(currentButtons.get(), stepX, stepY, stepWV, stepWH);
-                long t1 = SystemClock.uptimeMillis();
-                lastSendMs = t1;
-                long sendDur = t1 - t0;
-
-                if (!sent) {
-                    // L2CAP congested — re-queue clamped delta and back off so queue drains
-                    if (!btnChanged) {
-                        int reX = Math.max(-127, Math.min(127, stepX + remX));
-                        int reY = Math.max(-127, Math.min(127, stepY + remY));
-                        if (reX != 0) pendingDx.addAndGet(reX);
-                        if (reY != 0) pendingDy.addAndGet(reY);
-                    }
-                    backoffMs = Math.min(16L, backoffMs + 4L);
-                } else {
-                    if (remX != 0) pendingDx.addAndGet(Math.max(-254, Math.min(254, remX)));
-                    if (remY != 0) pendingDy.addAndGet(Math.max(-254, Math.min(254, remY)));
-                    if (remWV != 0) pendingWheelV.addAndGet(remWV);
-                    if (remWH != 0) pendingWheelH.addAndGet(remWH);
-
-                    if (sendDur > 6L) {
-                        // Binder/L2CAP slowed down — gently pace to prevent buffer bloat
-                        backoffMs = Math.min(14L, backoffMs + 2L);
-                    } else if (backoffMs > 0L) {
-                        backoffMs = Math.max(0L, backoffMs - 1L);
-                    }
-                }
+            last = SystemClock.uptimeMillis();
+            boolean ok = sink.dispatchMouseMove(report.buttons, report.dx, report.dy, report.v, report.h);
+            long end = SystemClock.uptimeMillis();
+            if (ok) {
+                failures = 0;
+                backoff = end - last > 6 ? Math.min(16, backoff + 2) : Math.max(0, backoff - 1);
             } else {
-                // Idle: if BT Trackpad keepalive is enabled, send a zero-motion keepalive every 900ms
-                // so the Bluetooth controller never enters 200ms Sniff Mode between swipes.
-                if (keepAliveEnabled.get() && lastSendMs > 0L) {
-                    long idleFor = SystemClock.uptimeMillis() - lastSendMs;
-                    if (idleFor >= KEEPALIVE_IDLE_MS) {
-                        lastSendMs = SystemClock.uptimeMillis();
-                        sink.dispatchMouseMove(currentButtons.get(), 0, 0, 0, 0);
-                        continue;
-                    }
-                }
-                synchronized (wakeLock) {
-                    if (pendingDx.get() == 0 && pendingDy.get() == 0
-                            && pendingWheelV.get() == 0 && pendingWheelH.get() == 0
-                            && !buttonDirty.get() && running.get()) {
-                        try {
-                            if (keepAliveEnabled.get()) {
-                                wakeLock.wait(KEEPALIVE_IDLE_MS);
-                            } else {
-                                wakeLock.wait();
-                            }
-                        } catch (InterruptedException ignored) {}
+                backoff = Math.min(16, backoff + 4);
+                retryAt = end + backoff;
+                synchronized (this) {
+                    if (++failures <= 3) {
+                        edges.addFirst(report);
+                    } else {
+                        // Drop stale gestures during a prolonged outage, retry the latest state.
+                        edges.clear();
+                        edges.add(new Report(buttons, 0, 0, 0, 0));
+                        x = y = vertical = horizontal = 0;
+                        retryAt = end + 100;
                     }
                 }
             }
         }
     }
 
-    public void shutdown() {
-        running.set(false);
-        keepAliveEnabled.set(false);
-        signal();
-        worker.interrupt();
+    public synchronized void shutdown() {
+        stopped = true;
+        notifyAll();
     }
 }

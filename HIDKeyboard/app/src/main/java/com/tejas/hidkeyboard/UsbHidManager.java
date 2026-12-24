@@ -327,9 +327,9 @@ public class UsbHidManager {
             String pressHex = bytesToPrintfHex(pressReport);
             String releaseHex = bytesToPrintfHex(releaseReport);
 
-            String cmd = String.format(
-                    "printf '%s' > %s && sleep 0.008 && printf '%s' > %s",
-                    pressHex, HID_DEVICE, releaseHex, HID_DEVICE
+            String cmd = String.format(java.util.Locale.ROOT,
+                    "printf '%s' > %s && sleep 0.%03d && printf '%s' > %s",
+                    pressHex, HID_DEVICE, keyPressReleaseGapMs, releaseHex, HID_DEVICE
             );
 
             Process process = Runtime.getRuntime().exec("su");

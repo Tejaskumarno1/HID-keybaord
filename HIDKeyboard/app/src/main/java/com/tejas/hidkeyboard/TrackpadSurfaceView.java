@@ -99,6 +99,9 @@ public class TrackpadSurfaceView extends View {
     // Multi-finger state + 2-finger scroll momentum
     private float twoFingerLastX = 0f;
     private float twoFingerLastY = 0f;
+    private float startSpan;
+    private int twoFingerMode; // 0 undecided, 1 scroll, 2 pinch
+    private long lastScrollTime;
     private float twoFingerLastSpan = 0f;
     private float multiFingerStartX = 0f;
     private float multiFingerStartY = 0f;
@@ -334,9 +337,11 @@ public class TrackpadSurfaceView extends View {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                requestUnbufferedDispatch(event);
                 uiHandler.removeCallbacks(inertiaRunnable);
                 uiHandler.removeCallbacks(edgeGlideRunnable);
                 scrollVelY = 0f;
+                lastScrollTime = 0;
                 edgeGlideX = 0f;
                 edgeGlideY = 0f;
                 edgeGlidingNow = false;
@@ -355,9 +360,10 @@ public class TrackpadSurfaceView extends View {
                 pinchAccum = 0f;
 
                 // Double-tap-and-hold -> Laptop-style Tap-to-Drag (holds LMB until finger lifts)
-                if (tapToDragEnabled && tapToClickEnabled
+                if (lastTapUpTimeMs > 0 && tapToDragEnabled && tapToClickEnabled
                         && (nowMs - lastTapUpTimeMs) < 230L
                         && Math.hypot(downX - lastTapUpX, downY - lastTapUpY) < 28f * dp) {
+                    lastTapUpTimeMs = 0;
                     tapDragActive = true;
                     movedEnough = true;
                     telemetryText = "Tap-Drag (LMB held)";
@@ -373,11 +379,16 @@ public class TrackpadSurfaceView extends View {
                     tapDragActive = false;
                     if (listener != null) listener.onTapDragStateChanged(false);
                 }
+                lastTapUpTimeMs = 0;
                 if (count > maxPointers) maxPointers = count;
                 if (count == 2) {
                     twoFingerLastX = (event.getX(0) + event.getX(1)) / 2f;
                     twoFingerLastY = (event.getY(0) + event.getY(1)) / 2f;
                     twoFingerLastSpan = distance(event.getX(0), event.getY(0), event.getX(1), event.getY(1));
+                    startSpan = twoFingerLastSpan;
+                    twoFingerMode = 0;
+                    multiFingerStartX = twoFingerLastX;
+                    multiFingerStartY = twoFingerLastY;
                     touchX = twoFingerLastX;
                     touchY = twoFingerLastY;
                 } else if (count >= 3) {
@@ -402,6 +413,7 @@ public class TrackpadSurfaceView extends View {
                     touchY = cy;
                     float dx4 = cx - multiFingerStartX;
                     float dy4 = cy - multiFingerStartY;
+                    if (Math.hypot(dx4, dy4) > 6f * dp) movedEnough = true;
                     float thresh = 36f * dp;
                     if (!multiFingerTriggered && (Math.abs(dx4) > thresh || Math.abs(dy4) > thresh)) {
                         multiFingerTriggered = true;
@@ -425,6 +437,7 @@ public class TrackpadSurfaceView extends View {
                     touchY = cy;
                     float dx3 = cx - multiFingerStartX;
                     float dy3 = cy - multiFingerStartY;
+                    if (Math.hypot(dx3, dy3) > 6f * dp) movedEnough = true;
                     float thresh = 38f * dp;
                     if (!multiFingerTriggered && (Math.abs(dx3) > thresh || Math.abs(dy3) > thresh)) {
                         multiFingerTriggered = true;
@@ -449,15 +462,24 @@ public class TrackpadSurfaceView extends View {
                     float dSpan = span - twoFingerLastSpan;
                     float dcx = cx - twoFingerLastX;
                     float dcy = cy - twoFingerLastY;
+                    if (twoFingerMode == 0) {
+                        float travel = (float) Math.hypot(cx - multiFingerStartX, cy - multiFingerStartY);
+                        float spread = Math.abs(span - startSpan);
+                        if (pinchZoomEnabled && spread > 7f * dp && spread > travel * 1.4f) {
+                            twoFingerMode = 2;
+                        } else if (travel > 4f * dp) {
+                            twoFingerMode = 1;
+                        } else {
+                            if (spread > 7f * dp) movedEnough = true;
+                            return true;
+                        }
+                        movedEnough = true;
+                    }
                     twoFingerLastX = touchX = cx;
                     twoFingerLastY = touchY = cy;
                     twoFingerLastSpan = span;
 
-                    if (Math.abs(dSpan) > 4f * dp || Math.hypot(dcx, dcy) > 5f * dp) {
-                        movedEnough = true;
-                    }
-
-                    if (pinchZoomEnabled && Math.abs(dSpan) > Math.hypot(dcx, dcy) * 0.9f) {
+                    if (twoFingerMode == 2) {
                         pinchAccum += dSpan;
                         float pinchThreshold = 34f * dp;
                         if (Math.abs(pinchAccum) >= pinchThreshold && listener != null) {
@@ -476,7 +498,10 @@ public class TrackpadSurfaceView extends View {
                             int ticks = (int) (scrollAccumY / scrollStep);
                             scrollAccumY -= ticks * scrollStep;
                             wv = naturalScroll ? ticks : -ticks;
-                            scrollVelY = Math.max(-5f, Math.min(5f, ticks * 1.15f));
+                            long elapsedMs = nowMs - lastScrollTime;
+                            scrollVelY = elapsedMs > 36 ? 0f : Math.max(-3f, Math.min(3f,
+                                    ticks * 20f / Math.max(8L, elapsedMs)));
+                            lastScrollTime = nowMs;
                         }
                         if (Math.abs(scrollAccumX) >= scrollStep) {
                             int ticks = (int) (scrollAccumX / scrollStep);
@@ -502,25 +527,12 @@ public class TrackpadSurfaceView extends View {
                         movedEnough = true;
                     }
 
-                    // One-Handed Thumb-Span Curve:
-                    //  - Slow micro-moves (<1.8 dp/frame): 0.72x -> 1:1 pixel accuracy for tiny targets
-                    //  - Medium sweep (1.8..7.5 dp/frame): 0.72x -> 2.35x -> half-screen thumb sweep crosses desktop
-                    //  - Brisk flick (7.5+ dp/frame): up to 4.2x -> single half-screen flick reaches far corner
-                    float distDp = (float) Math.hypot(rawDx, rawDy) / dp;
-                    float instantVel = distDp * (16f / dtMs);
-                    smoothVel = (smoothVel == 0f) ? instantVel : (0.60f * smoothVel + 0.40f * instantVel);
-
-                    float accel;
-                    if (smoothVel < 1.8f) {
-                        accel = 0.72f;
-                    } else if (smoothVel < 7.5f) {
-                        accel = 0.72f + ((smoothVel - 1.8f) / 5.7f) * 1.63f; // 0.72 -> 2.35
-                    } else {
-                        accel = Math.min(4.2f, 2.35f + (smoothVel - 7.5f) * 0.16f); // 2.35 -> 4.20
-                    }
-
-                    fracDx += (rawDx / dp) * pointerGain * accel * 1.65f;
-                    fracDy += (rawDy / dp) * pointerGain * accel * 1.65f;
+                    float speed = (float) Math.hypot(rawDx, rawDy) / (dp * dtMs);
+                    float blend = dtMs / (dtMs + 9f);
+                    smoothVel += blend * (speed - smoothVel);
+                    float scale = pointerScale(smoothVel, pointerGain) / dp;
+                    fracDx += rawDx * scale;
+                    fracDy += rawDy * scale;
                     int dx = (int) fracDx;
                     int dy = (int) fracDy;
                     fracDx -= dx;
@@ -536,8 +548,8 @@ public class TrackpadSurfaceView extends View {
                     updateEdgeGlideVector(x, y);
                 }
 
-                // Throttle reticle Canvas redraws to ~40fps so UI thread never steals CPU from touch dispatch
-                if (nowMs - lastInvalidateMs >= 24L) {
+                // Throttle reticle Canvas redraws to ~80fps so UI thread never steals CPU from touch dispatch
+                if (nowMs - lastInvalidateMs >= 12L) {
                     lastInvalidateMs = nowMs;
                     invalidate();
                 }
@@ -559,6 +571,11 @@ public class TrackpadSurfaceView extends View {
                     return true;
                 }
 
+                if (action == MotionEvent.ACTION_CANCEL) {
+                    lastTapUpTimeMs = 0;
+                    invalidate();
+                    return true;
+                }
                 long elapsed = nowMs - downTimeMs;
                 if (!movedEnough && elapsed < 250 && listener != null) {
                     if (maxPointers >= 4 && threeFingerGesturesEnabled) {
@@ -577,13 +594,19 @@ public class TrackpadSurfaceView extends View {
                         listener.onLeftTapClick();
                         telemetryText = "1F Tap: Left click";
                     }
-                } else if (maxPointers == 2 && Math.abs(scrollVelY) >= 0.8f) {
+                } else if (maxPointers == 2 && nowMs - lastScrollTime < 50 && Math.abs(scrollVelY) >= 0.8f) {
                     uiHandler.postDelayed(inertiaRunnable, 24);
                 }
                 invalidate();
                 return true;
         }
         return super.onTouchEvent(event);
+    }
+
+    // Speed in dp/ms. Smoothly approach maximum gain without a discontinuity.
+    static float pointerScale(float speed, float gain) {
+        float squared = speed * speed;
+        return gain * (1.1f + 3.5f * squared / (squared + 0.36f));
     }
 
     private float distance(float x0, float y0, float x1, float y1) {

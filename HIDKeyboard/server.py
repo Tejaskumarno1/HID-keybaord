@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-HID Keyboard & Mouse Companion Server (WiFi LAN v2.6)
+HID Keyboard & Mouse Companion Server (WiFi LAN v2.10)
 =====================================================
 Run this on your laptop (Windows, macOS / MacBook, or Linux).
 Your phone connects over TCP_NODELAY (port 7654) and streams:
@@ -273,7 +273,7 @@ def main():
 
     local_ip = get_local_ip()
     print("=" * 58)
-    print("  HID Keyboard & Mouse Companion Server (WiFi LAN v2.6)")
+    print("  HID Keyboard & Mouse Companion Server (WiFi LAN v2.10)")
     print("=" * 58)
     print(f"  Host OS:     {platform.system()}")
     print(f"  Laptop IP:   {local_ip}")

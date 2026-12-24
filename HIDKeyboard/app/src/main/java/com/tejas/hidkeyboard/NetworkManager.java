@@ -35,7 +35,8 @@ public class NetworkManager {
     }
 
     private Socket socket;
-    private OutputStream outputStream;
+    private volatile OutputStream outputStream;
+    private int mouseButtons;
     private volatile boolean isConnected = false;
     private NetworkCallback callback;
     private String connectedHost = "";
@@ -58,7 +59,10 @@ public class NetworkManager {
                 socket = new Socket();
                 socket.setTcpNoDelay(true); // Disable Nagle's algorithm for low latency
                 socket.connect(new InetSocketAddress(host, PORT), CONNECT_TIMEOUT_MS);
-                outputStream = socket.getOutputStream();
+                synchronized (this) {
+                    outputStream = socket.getOutputStream();
+                    mouseButtons = 0;
+                }
                 isConnected = true;
                 connectedHost = host;
 
@@ -90,19 +94,7 @@ public class NetworkManager {
      * Send a single character to the server for typing.
      */
     public boolean sendKey(char c) {
-        if (!isConnected || outputStream == null) return false;
-        try {
-            synchronized (this) {
-                byte[] data = (String.valueOf(c) + "\0").getBytes(StandardCharsets.UTF_8);
-                outputStream.write(data);
-                outputStream.flush();
-            }
-            return true;
-        } catch (IOException e) {
-            Log.e(TAG, "Send failed", e);
-            handleDisconnect();
-            return false;
-        }
+        return sendControl(String.valueOf(c));
     }
 
     public boolean sendCharWithModifier(char c, int modMask) {
@@ -130,53 +122,36 @@ public class NetworkManager {
         return sendControl("__MOUSE_SCROLL__:" + dx + ":" + dy);
     }
 
-    private boolean sendControl(String msg) {
-        if (!isConnected || outputStream == null) return false;
+    public synchronized boolean sendPointer(int buttons, int dx, int dy, int v, int h) {
+        for (int mask = 1; mask <= 4; mask <<= 1) {
+            if (((buttons ^ mouseButtons) & mask) == 0) continue;
+            String name = mask == 1 ? "left" : mask == 2 ? "right" : "middle";
+            if (!sendMouseButton(name, (buttons & mask) != 0)) return false;
+            mouseButtons ^= mask;
+        }
+        if ((dx | dy) != 0 && !sendMouseMove(dx, dy)) return false;
+        return (v | h) == 0 || sendMouseScroll(h, v);
+    }
+
+    private synchronized boolean sendControl(String msg) {
+        OutputStream stream = outputStream;
+        if (!isConnected || stream == null) return false;
         try {
-            synchronized (this) {
-                byte[] data = (msg + "\0").getBytes(StandardCharsets.UTF_8);
-                outputStream.write(data);
-                outputStream.flush();
-            }
+            stream.write((msg + "\0").getBytes(StandardCharsets.UTF_8));
             return true;
         } catch (IOException e) {
-            Log.e(TAG, "Control send failed", e);
-            handleDisconnect();
+            Log.e(TAG, "Send failed", e);
+            if (stream == outputStream) handleDisconnect();
             return false;
         }
     }
 
-    /**
-     * Send a batch of characters at once (more efficient for server processing).
-     */
     public boolean sendBatch(String text) {
-        if (!isConnected || outputStream == null) return false;
-        try {
-            byte[] data = (text + "\0").getBytes(StandardCharsets.UTF_8);
-            outputStream.write(data);
-            outputStream.flush();
-            return true;
-        } catch (IOException e) {
-            Log.e(TAG, "Batch send failed", e);
-            handleDisconnect();
-            return false;
-        }
+        return sendControl(text);
     }
 
-    /**
-     * Send a raw control message safely under socket lock.
-     */
     private void sendRaw(String msg) {
-        if (!isConnected || outputStream == null) return;
-        try {
-            synchronized (this) {
-                byte[] data = (msg + "\0").getBytes(StandardCharsets.UTF_8);
-                outputStream.write(data);
-                outputStream.flush();
-            }
-        } catch (IOException e) {
-            Log.e(TAG, "Control message failed", e);
-        }
+        sendControl(msg);
     }
 
     /**
@@ -217,7 +192,8 @@ public class NetworkManager {
     }
 
     public boolean isConnected() {
-        return isConnected && socket != null && socket.isConnected() && !socket.isClosed();
+        Socket current = socket;
+        return isConnected && current != null && current.isConnected() && !current.isClosed();
     }
 
     public String getConnectedHost() {

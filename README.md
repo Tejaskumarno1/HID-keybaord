@@ -6,6 +6,13 @@ Built with a **Graphite & Signal Amber** bench-instrument interface that **autom
 
 ---
 
+## Input settings in v2.10
+
+- Tap a character or Space to type on release. Hold for 180 ms to move the cursor across the full keyboard. A deliberate swipe can activate it sooner.
+- In Mouse settings, tap **BT Report Rate** to cycle through 4, 8, 10, 14 and 18 ms. New installs start at 4 ms. Upgrades keep saved preferences. Try 8 or 14 ms if the pointer stutters. The setting controls report spacing, not measured latency.
+- In Gyroscope, hold the horizon or steering button to move. Release to pause. Phones without a working rotation sensor can use tilt control when gravity or acceleration data is available.
+- Bluetooth needs no laptop software. For Wi-Fi, see the [laptop package](https://github.com/Tejaskumarno1/HID-keybaord/releases/download/v2.10/HIDKeyboard-Companion-v2.10.zip). Use a private, trusted network only. The default companion accepts input from anyone who can reach its listening port.
+
 ## Screenshots
 
 | Dark Mode (Home Hub & Velocity Gauge) | Light Mode (Follows Phone Theme) |
@@ -27,7 +34,7 @@ Built with a **Graphite & Signal Amber** bench-instrument interface that **autom
 Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejaskumarno1/HID-keybaord/releases) (APKs are excluded from the Git source tree).
 
 1. Open the [latest release](https://github.com/Tejaskumarno1/HID-keybaord/releases/latest).
-2. Download `HIDKeyboard-v2.9.apk` onto your Android device (Android 9+).
+2. Download `HIDKeyboard-v2.10.apk` onto your Android device (Android 9+).
 3. Install the APK (allow installation from unknown sources if prompted).
 
 ---
@@ -48,7 +55,7 @@ Pre-built APKs are published in [**GitHub Releases**](https://github.com/Tejasku
 
 - **Automatic System Theme**: Follows your phone's Light / Dark setting automatically (`MODE_NIGHT_FOLLOW_SYSTEM`), with optional manual cycle in **Speed Dial**.
 - **Per-Host macOS / MacBook & Windows / Linux Keymaps**: Tap the header `macOS` / `Win/Lin` pill to switch keymaps (remembered automatically per paired Bluetooth host or WiFi IP).
-- **Manual Live Keyboard & 8ms Smooth Queue**: Real-time IME pass-through bypassing Android spellcheck lag, configurable `8ms / 16ms / 25ms` HID hold gap, sticky/latching modifiers (`⌘ Cmd / ⌥ Opt / ⌃ Ctrl / ⇧ Shift` or `Ctrl / Alt / Shift / Win`), MacBook media/brightness row (`Prev / Play / Next / Br− / Br+ / Mute / Vol− / Vol+`), and 30 Hz hold-to-repeat arrows & Backspace.
+- **Manual Live Keyboard**: Real-time IME pass-through bypassing Android spellcheck lag, configurable `4ms / 8ms / 16ms / 25ms` HID hold gap, sticky/latching modifiers (`⌘ Cmd / ⌥ Opt / ⌃ Ctrl / ⇧ Shift` or `Ctrl / Alt / Shift / Win`), MacBook media/brightness row (`Prev / Play / Next / Br− / Br+ / Mute / Vol− / Vol+`), and 30 Hz hold-to-repeat arrows & Backspace.
 - **Multi-Touch Trackpad**: Calibrated dot-grid surface with 1-finger move/tap-click, 2-finger right-click, 2-finger vertical & horizontal scroll (with **Natural Scroll** toggle), 2-finger **Pinch-to-Zoom**, OS gesture shortcuts (`Mission Ctrl / Desk ← / Desk → / Spotlight` or `Task View / Start`), vertical scroll strip, and `Left / Mid / Drag Lock / Right` buttons.
 - **Gyroscope Air-Mouse**: Calibrated Pitch/Yaw horizon reticle with **One-Euro adaptive smoothing filter**, **Hold-to-Steer** clutch (zero drift), `Zero` recenter, `Invert Y`, `Tilt scroll`, and **Presentation Slides mode** (Volume Up/Down = Next/Prev slide or Left/Right click).
 - **Split-Deck Hybrid**: Simultaneous upper trackpad + lower live keyboard with `Esc / Tab / Bksp / Return` and arrow cluster.
