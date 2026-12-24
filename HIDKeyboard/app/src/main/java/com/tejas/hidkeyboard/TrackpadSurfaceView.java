@@ -88,10 +88,14 @@ public class TrackpadSurfaceView extends View {
     private long lastInvalidateMs = 0L;
     private long lastTelemetryMs = 0L;
 
-    // Edge Auto-Glide state (outer 12% rim)
+    // Edge Auto-Glide state (outer 12% rim with smooth ramp-in)
     private float edgeGlideX = 0f; // -1..+1
     private float edgeGlideY = 0f; // -1..+1
     private boolean edgeGlidingNow = false;
+    private long edgeGlideStartMs = 0L;
+    private long tapPulseTimeMs = 0L;
+    private float tapPulseX = -1f;
+    private float tapPulseY = -1f;
 
     // Multi-finger state + 2-finger scroll momentum
     private float twoFingerLastX = 0f;
@@ -134,8 +138,10 @@ public class TrackpadSurfaceView extends View {
             }
             if (Math.abs(edgeGlideX) > 0.05f || Math.abs(edgeGlideY) > 0.05f) {
                 edgeGlidingNow = true;
-                int gx = Math.round(edgeGlideX * 14f * pointerGain);
-                int gy = Math.round(edgeGlideY * 14f * pointerGain);
+                long heldMs = Math.max(0L, android.os.SystemClock.uptimeMillis() - edgeGlideStartMs);
+                float ramp = Math.min(1f, 0.35f + (heldMs / 260f) * 0.65f);
+                int gx = Math.round(edgeGlideX * 15f * pointerGain * ramp);
+                int gy = Math.round(edgeGlideY * 15f * pointerGain * ramp);
                 if ((gx != 0 || gy != 0) && listener != null) {
                     listener.onCursorMove(gx, gy);
                 }
@@ -195,7 +201,10 @@ public class TrackpadSurfaceView extends View {
     }
 
     public void setTrackpadListener(TrackpadListener listener) { this.listener = listener; }
-    public void setPointerGain(float gain) { this.pointerGain = Math.max(0.5f, Math.min(3.5f, gain)); }
+    public void setPointerGain(float gain) {
+        this.pointerGain = Math.max(0.5f, Math.min(5.0f, gain));
+        invalidate();
+    }
     public void setMomentumEnabled(boolean enabled) {
         momentumEnabled = enabled;
         if (!enabled) uiHandler.removeCallbacks(inertiaRunnable);
@@ -236,6 +245,16 @@ public class TrackpadSurfaceView extends View {
                     c.drawCircle(x, y, dotR, dotPaint);
                 }
             }
+            // Subtle center-split reference ticks (visual guide for half-screen thumb reach)
+            float cx = w / 2f;
+            float cy = h / 2f;
+            int prevA = borderPaint.getAlpha();
+            borderPaint.setAlpha(95);
+            c.drawLine(cx, 6f * dp, cx, 14f * dp, borderPaint);
+            c.drawLine(cx, h - 14f * dp, cx, h - 6f * dp, borderPaint);
+            c.drawLine(cx - 8f * dp, cy, cx + 8f * dp, cy, borderPaint);
+            c.drawLine(cx, cy - 8f * dp, cx, cy + 8f * dp, borderPaint);
+            borderPaint.setAlpha(prevA);
         } catch (OutOfMemoryError ignored) {
             gridCacheBitmap = null;
         }
@@ -296,6 +315,15 @@ public class TrackpadSurfaceView extends View {
             if (edgeGlideY > 0.05f) canvas.drawLine(14f * dp, h - inset, w - 14f * dp, h - inset, edgeGlowPaint);
         }
 
+        // Subtle tap-click confirmation pulse
+        long pulseAge = android.os.SystemClock.uptimeMillis() - tapPulseTimeMs;
+        if (tapPulseX >= 0f && pulseAge >= 0L && pulseAge < 180L) {
+            float p = pulseAge / 180f;
+            reticleRingPaint.setAlpha((int) (210 * (1f - p)));
+            canvas.drawCircle(tapPulseX, tapPulseY, (12f + 22f * p) * dp, reticleRingPaint);
+            postInvalidateOnAnimation();
+        }
+
         float rx = (touchX >= 0f) ? touchX : w / 2f;
         float ry = (touchY >= 0f) ? touchY : h / 2f;
         float outerR = touching
@@ -307,6 +335,9 @@ public class TrackpadSurfaceView extends View {
         canvas.drawCircle(rx, ry, (tapDragActive ? 5.5f : 3.5f) * dp, reticleCorePaint);
 
         canvas.drawText(telemetryText, 10f * dp, h - 10f * dp, hintPaint);
+        String speedBadge = String.format(java.util.Locale.US, "%.1fx · %s", pointerGain, linear ? "Linear" : "Accel");
+        float bw = hintPaint.measureText(speedBadge);
+        canvas.drawText(speedBadge, w - bw - 10f * dp, h - 10f * dp, hintPaint);
     }
 
     private void updateEdgeGlideVector(float x, float y) {
@@ -330,9 +361,10 @@ public class TrackpadSurfaceView extends View {
         boolean inRim = (Math.abs(edgeGlideX) > 0.05f || Math.abs(edgeGlideY) > 0.05f);
         if (inRim && !edgeGlidingNow && (movedEnough || tapDragActive)) {
             edgeGlidingNow = true;
+            edgeGlideStartMs = android.os.SystemClock.uptimeMillis();
             telemetryText = "Edge glide";
             uiHandler.removeCallbacks(edgeGlideRunnable);
-            uiHandler.postDelayed(edgeGlideRunnable, 60);
+            uiHandler.postDelayed(edgeGlideRunnable, 75);
         } else if (!inRim) {
             edgeGlidingNow = false;
             uiHandler.removeCallbacks(edgeGlideRunnable);
@@ -574,6 +606,9 @@ public class TrackpadSurfaceView extends View {
                 }
                 long elapsed = nowMs - downTimeMs;
                 if (!movedEnough && elapsed < 250 && listener != null) {
+                    tapPulseTimeMs = android.os.SystemClock.uptimeMillis();
+                    tapPulseX = touchX;
+                    tapPulseY = touchY;
                     if (maxPointers >= 4 && threeFingerGesturesEnabled) {
                         listener.onFourFingerTap();
                         telemetryText = "4F Tap: Action / Notify";

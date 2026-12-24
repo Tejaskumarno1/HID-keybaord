@@ -2411,7 +2411,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         holdToPadMs = prefs.getInt(PREF_HOLD_PAD, 180);
         linearPointer = prefs.getBoolean(PREF_LINEAR, false);
         keyFeedbackEnabled = prefs.getBoolean(PREF_KEY_FEEDBACK, true);
-        trackpadGain = prefs.getFloat(PREF_TRACKPAD_GAIN, 1.5f);
+        trackpadGain = prefs.getFloat(PREF_TRACKPAD_GAIN, 1.8f);
         trackpadScrollSpeed = prefs.getFloat(PREF_TRACKPAD_SCROLL_SPEED, 1.5f);
         padTapClickEnabled = prefs.getBoolean(PREF_PAD_TAP_CLICK, true);
         padTwoFingerRightEnabled = prefs.getBoolean(PREF_PAD_2F_RIGHT, true);
@@ -2953,9 +2953,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             updateNaturalScrollUi();
         });
 
-        padGain10.setOnClickListener(v -> setTrackpadGain(1.0f));
-        padGain15.setOnClickListener(v -> setTrackpadGain(1.5f));
-        padGain22.setOnClickListener(v -> setTrackpadGain(2.2f));
+        padGain10.setOnClickListener(v -> { playKeyFeedback(); setTrackpadGain(1.2f); });
+        padGain15.setOnClickListener(v -> { playKeyFeedback(); setTrackpadGain(1.8f); });
+        padGain22.setOnClickListener(v -> { playKeyFeedback(); setTrackpadGain(2.8f); });
         findViewById(R.id.pad_btn_settings).setOnClickListener(v -> showMouseSettingsDialog());
         findViewById(R.id.gyro_btn_settings).setOnClickListener(v -> showMouseSettingsDialog());
 
@@ -3140,7 +3140,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(gainLbl);
 
         SeekBar gainBar = new SeekBar(this);
-        gainBar.setMax(30);
+        gainBar.setMax(45);
         gainBar.setProgress(Math.round((trackpadGain - 0.5f) * 10f));
         gainBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -3303,14 +3303,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void setTrackpadGain(float gain) {
-        trackpadGain = gain;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_TRACKPAD_GAIN, gain).apply();
-        trackpadSurface.setPointerGain(gain);
-        splitTrackpadSurface.setPointerGain(gain);
+        trackpadGain = Math.max(0.5f, Math.min(5.0f, gain));
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_TRACKPAD_GAIN, trackpadGain).apply();
+        trackpadSurface.setPointerGain(trackpadGain);
+        splitTrackpadSurface.setPointerGain(trackpadGain);
         TextView[] pills = {padGain10, padGain15, padGain22};
-        float[] vals = {1.0f, 1.5f, 2.2f};
+        float[] vals = {1.2f, 1.8f, 2.8f};
         for (int i = 0; i < 3; i++) {
-            boolean act = Math.abs(vals[i] - gain) < 0.05f;
+            boolean act = Math.abs(vals[i] - trackpadGain) < 0.05f;
             pills[i].setBackgroundResource(act ? R.drawable.u_bg_active : R.drawable.u_bg_raised);
             pills[i].setTextColor(getColorCompat(act ? R.color.g_text_primary : R.color.g_text_muted));
         }

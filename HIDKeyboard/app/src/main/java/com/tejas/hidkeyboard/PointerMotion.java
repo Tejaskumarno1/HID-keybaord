@@ -1,6 +1,12 @@
 package com.tejas.hidkeyboard;
 
-/** Relative motion shared by standalone, split and hold-to-steer surfaces. */
+/**
+ * Relative pointer motion shared by standalone, split, and hold-to-steer surfaces.
+ * Precision-to-sweep S-curve:
+ *  - Slow micro-aim (<0.12 dp/ms): ~0.82x base for 1:1 sniper accuracy on small UI targets
+ *  - Normal thumb sweep (~0.45 dp/ms): ~3.4x for effortless half-screen travel
+ *  - Brisk flick (~0.9+ dp/ms): up to ~5.6x so one half-screen thumb sweep reaches far corners
+ */
 final class PointerMotion {
     private float x, y, restX, restY, speed;
     private long time;
@@ -25,7 +31,7 @@ final class PointerMotion {
     // Until movement is deliberate, keep a tap on its original target.
     boolean touch(float nextX, float nextY, long now, float density, float gain, boolean linear,
                   boolean protectTap) {
-        if (!tracking && protectTap && distanceTo(nextX, nextY) <= density * (linear ? 1f : 2f)) {
+        if (!tracking && protectTap && distanceTo(nextX, nextY) <= density * (linear ? 1f : 1.8f)) {
             dx = dy = 0;
             return false;
         }
@@ -39,10 +45,11 @@ final class PointerMotion {
         long dt = Math.max(1, now - time);
         if (dt > 48) speed = 0;
         float velocity = (float) Math.hypot(mx, my) / dt;
-        float blend = dt / (dt + (velocity < speed ? 4f : 9f));
+        // Fast rise (5ms) so brisk thumb flicks accelerate immediately; smooth 6ms decay on stop.
+        float blend = dt / (dt + (velocity < speed ? 6f : 5f));
         speed += blend * (velocity - speed);
         float squared = speed * speed;
-        float scale = gain * (linear ? 1.75f : 1.1f + 3.5f * squared / (squared + 0.36f));
+        float scale = gain * (linear ? 1.75f : 0.78f + 5.4f * squared / (squared + 0.22f));
         restX += mx * scale;
         restY += my * scale;
         dx = Math.round(restX);
