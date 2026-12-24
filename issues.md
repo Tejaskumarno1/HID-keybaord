@@ -4,6 +4,12 @@ Reviewed [73a82fe](https://github.com/Tejaskumarno1/HID-keybaord/tree/73a82fe) o
 
 **Start with the Wi-Fi trust and disconnect issues.** Use Bluetooth for direct pairing. Run the companion only on a trusted private network and close it after use. Preserve the full-width keyboard and its long-press gesture through fixes.
 
+## v2.12 follow-up
+
+- **11 and 19** - The timing panel shows phone-side queue delay, failed sends, clipped movement and discarded reports. Diagonal overflow now keeps the direction of the original gesture. Queue capacity remains finite. The panel does not measure host delivery.
+- **12 and 13** - Added momentum control, tap drift suppression, cancellation of hidden key repeats and ordered character taps. Automated tests cover crossed lifts, cancelled taps, shift labels, scroll direction changes and diagonal splitting. Hardware checks remain open.
+- **20** - Android SDK packaging and simulated input tests passed. The build still depends on cached intermediates. Wi-Fi security and permissions findings remain open.
+
 ## v2.11 follow-up
 
 - **02, 07 and 08** - The companion now releases held mouse buttons on disconnect and accepts one active client. Space, Caps Lock and Shift+Left passed simulated tests. The script shortcuts now use named commands. Wi-Fi brightness and host-specific behavior remain open.

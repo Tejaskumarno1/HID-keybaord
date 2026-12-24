@@ -209,6 +209,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean padPinchZoomEnabled = true;
     private boolean padThreeFingerEnabled = true;
     private boolean padEdgeGlideEnabled = true;
+    private boolean momentumEnabled;
+    private static final String PREF_MOMENTUM = "pad_momentum";
     private boolean padTapDragEnabled = true;
     private boolean dragLocked = false;
     private long holdGapMs = 2L;
@@ -254,6 +256,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     // Landscape Hold-Any-Key -> Instant Trackpad state
     private View landPadOwner;
     private long padGeneration;
+    private final TapOrder landscapeTaps = new TapOrder(this::handleLandscapeKeyPress);
+    private long repeatGeneration;
     private int holdToPadMs;
     private boolean linearPointer;
     private static final String PREF_LINEAR = "linear_pointer";
@@ -2225,7 +2229,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void cancelPointerInput() {
+        repeatGeneration++;
         padGeneration++;
+        landscapeTaps.clear();
         trackpadSurface.cancelGesture();
         splitTrackpadSurface.cancelGesture();
         if (mouseDispatcher != null) mouseDispatcher.setKeepAliveEnabled(false);
@@ -2411,6 +2417,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         padTwoFingerRightEnabled = prefs.getBoolean(PREF_PAD_2F_RIGHT, true);
         padPinchZoomEnabled = prefs.getBoolean(PREF_PAD_PINCH_ZOOM, true);
         padThreeFingerEnabled = prefs.getBoolean(PREF_PAD_3F_GESTURES, true);
+        momentumEnabled = prefs.getBoolean(PREF_MOMENTUM, true);
         padEdgeGlideEnabled = prefs.getBoolean(PREF_PAD_EDGE_GLIDE, true);
         padTapDragEnabled = prefs.getBoolean(PREF_PAD_TAP_DRAG, true);
         gyroInvertY = prefs.getBoolean(PREF_GYRO_INVERT_Y, false);
@@ -2491,6 +2498,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void setWorkspace(int ws) {
+        repeatGeneration++;
         currentWorkspace = ws;
         workspaceScript.setVisibility(ws == WS_SCRIPT ? View.VISIBLE : View.GONE);
         workspaceKeyboard.setVisibility(ws == WS_KEYBOARD ? View.VISIBLE : View.GONE);
@@ -2701,9 +2709,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void setupHoldRepeatKey(View view, Runnable action) {
+        final long[] generation = new long[1];
+        view.setOnClickListener(v -> action.run());
         final Runnable repeater = new Runnable() {
             @Override
             public void run() {
+                if (generation[0] != repeatGeneration || !foreground || !view.isShown() || !view.isPressed()) return;
                 action.run();
                 mainHandler.postDelayed(this, 34); // ~30 Hz smooth key repeat
             }
@@ -2712,6 +2723,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             int act = event.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
                 v.setPressed(true);
+                generation[0] = repeatGeneration;
+                mainHandler.removeCallbacks(repeater);
                 action.run();
                 mainHandler.postDelayed(repeater, 320);
                 return true;
@@ -3051,6 +3064,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void setMouseSubMode(boolean gyro) {
+        repeatGeneration++;
         isGyroSubMode = gyro;
         mouseTrackpadSection.setVisibility(gyro ? View.GONE : View.VISIBLE);
         mouseGyroSection.setVisibility(gyro ? View.VISIBLE : View.GONE);
@@ -3087,6 +3101,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             p.setTapToClickEnabled(padTapClickEnabled);
             p.setTapToDragEnabled(padTapDragEnabled);
             p.setEdgeGlideEnabled(padEdgeGlideEnabled);
+            p.setMomentumEnabled(momentumEnabled);
             p.setTwoFingerRightClickEnabled(padTwoFingerRightEnabled);
             p.setPinchZoomEnabled(padPinchZoomEnabled);
             p.setThreeFingerGesturesEnabled(padThreeFingerEnabled);
@@ -3231,6 +3246,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         });
 
         container.addView(rowNat);
+        container.addView(buildDialogActionRow("Scroll momentum: " + (momentumEnabled ? "ON" : "OFF"), v -> {
+            momentumEnabled = !momentumEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_MOMENTUM, momentumEnabled).apply();
+            syncTrackpadGestureConfig();
+            ((TextView) v).setText("Scroll momentum: " + (momentumEnabled ? "ON" : "OFF"));
+        }));
         container.addView(row1f);
         container.addView(rowDrag);
         container.addView(rowEdge);
@@ -3239,6 +3260,18 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         container.addView(row3f);
         container.addView(pointerModeRow());
         container.addView(rowRate);
+        container.addView(buildDialogActionRow("Pointer timing and dropped reports", v -> {
+            if (!isCurrentModeConnected() || currentMode == MODE_USB) {
+                showTopToast("Connect Bluetooth or Wi-Fi to check timing");
+                return;
+            }
+            MouseDispatcher target = mouseDispatcher;
+            new AlertDialog.Builder(this)
+                    .setTitle(currentMode == MODE_WIFI ? "Wi-Fi pointer timing" : "Bluetooth pointer timing")
+                    .setMessage(target.timingSummary() + "\n\nQueue p95 is the time 95% of motion reports waited on this phone before a send attempt. It excludes radio and laptop delay. Reset before comparing settings.")
+                    .setNegativeButton("Reset", (d, which) -> target.resetTiming())
+                    .setPositiveButton("Done", null).show();
+        }));
         container.addView(rowTest);
         dialog.show();
     }
@@ -3713,6 +3746,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void exitLandscapeDeck() {
         isLandscapeDeckOpen = false;
         padGeneration++;
+        landscapeTaps.clear();
         landEditMode = false;
         landPadOwner = null;
         landGyroFrozenNow = false;
@@ -3848,6 +3882,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
 
     private void buildLandscapeKeyboardRows() {
         if (landKeyboardRows == null) return;
+        repeatGeneration++;
+        padGeneration++;
+        landscapeTaps.clear();
         if (landPadOwner != null) {
             landPadOwner = null;
             landKeyboardRows.setAlpha(1f);
@@ -3901,8 +3938,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 tv.setTextSize(11f);
                 tv.setTypeface(android.graphics.Typeface.MONOSPACE);
 
-                String display = (!landFnLayer && landShiftActive && label.length() == 1 && Character.isLetter(label.charAt(0)))
-                        ? label.toUpperCase(Locale.US) : label;
+                String display = landShiftActive ? KeyboardTranslator.shiftedLabel(label) : label;
                 tv.setText(display);
 
                 boolean isLatched = (landFnLayer && ("fn".equals(label) || "Fn".equals(label)))
@@ -3936,10 +3972,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     final float density = getResources().getDisplayMetrics().density;
                     final PointerMotion motion = new PointerMotion();
                     final long[] generation = new long[1];
+                    final TapOrder.Tap[] tap = new TapOrder.Tap[1];
                     final Runnable activateHoldPad = () -> {
                         if (generation[0] == padGeneration && foreground && isLandscapeDeckOpen && tv.isShown() && tv.isPressed() && landPadOwner == null && !landEditMode) {
                             landPadOwner = tv;
                             padGeneration++;
+                            landscapeTaps.clear();
                             playKeyFeedback();
                             if (landKeyboardRows != null) landKeyboardRows.setAlpha(0.36f);
                             if (landGyroText != null) landGyroText.setText("Trackpad");
@@ -3958,6 +3996,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                             v.getParent().requestDisallowInterceptTouchEvent(true);
                             v.requestUnbufferedDispatch(event);
                             generation[0] = landPadOwner == null ? padGeneration : -1;
+                            tap[0] = landPadOwner == null ? landscapeTaps.begin(label) : null;
                             motion.reset(event.getX(), event.getY(), event.getEventTime());
                             mainHandler.postAtTime(activateHoldPad, event.getEventTime() + holdToPadMs);
                             return true;
@@ -3993,13 +4032,19 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                                 landPadOwner = null;
                                 if (landKeyboardRows != null) landKeyboardRows.setAlpha(1.0f);
                                 updateLandscapeGyroBadge();
-                            } else if (act == MotionEvent.ACTION_UP && foreground && generation[0] == padGeneration && landPadOwner == null) {
-                                handleLandscapeKeyPress(label);
+                            } else {
+                                boolean cancel = act == MotionEvent.ACTION_CANCEL || !foreground
+                                        || event.getEventTime() - motion.time() >= holdToPadMs
+                                        || generation[0] != padGeneration || landPadOwner != null;
+                                landscapeTaps.finish(tap[0], cancel);
                             }
+                            tap[0] = null;
                             return true;
                         }
                         return false;
                     });
+                } else if (!landEditMode && ("Bksp".equals(label) || "Del".equals(label))) {
+                    setupHoldRepeatKey(tv, () -> handleLandscapeKeyPress(label));
                 } else {
                     tv.setOnClickListener(v -> {
                         if (landEditMode) {
@@ -4035,8 +4080,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private void refreshLandscapeKeyVisuals() {
         for (LandKeyHolder h : landKeyHolders) {
             String label = h.label;
-            String display = (!landFnLayer && landShiftActive && label.length() == 1 && Character.isLetter(label.charAt(0)))
-                    ? label.toUpperCase(Locale.US) : label;
+            String display = landShiftActive ? KeyboardTranslator.shiftedLabel(label) : label;
             h.view.setText(display);
 
             boolean isLatched = (landFnLayer && ("fn".equals(label) || "Fn".equals(label)))
@@ -4117,7 +4161,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             case "F12": sendLiveSpecialKey("F12", mod, (byte) 0x45, "F12"); break;
             default:
                 if (k.length() == 1) {
-                    final char ch = landShiftActive ? Character.toUpperCase(k.charAt(0)) : k.charAt(0);
+                    final char ch = (landShiftActive ? KeyboardTranslator.shiftedLabel(k) : k).charAt(0);
                     final byte extraMod = landLatchedMod;
                     enqueueCharacter(ch, extraMod);
                 }

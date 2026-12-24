@@ -4,12 +4,14 @@ package com.tejas.hidkeyboard;
 final class PointerMotion {
     private float x, y, restX, restY, speed;
     private long time;
+    private boolean tracking;
     int dx, dy;
 
     void reset(float x, float y, long time) {
         this.x = x;
         this.y = y;
         this.time = time;
+        tracking = false;
         speed = restX = restY = 0;
         dx = dy = 0;
     }
@@ -18,6 +20,18 @@ final class PointerMotion {
 
     float distanceTo(float nextX, float nextY) {
         return (float) Math.hypot(nextX - x, nextY - y);
+    }
+
+    // Until movement is deliberate, keep a tap on its original target.
+    boolean touch(float nextX, float nextY, long now, float density, float gain, boolean linear,
+                  boolean protectTap) {
+        if (!tracking && protectTap && distanceTo(nextX, nextY) <= density * (linear ? 1f : 2f)) {
+            dx = dy = 0;
+            return false;
+        }
+        tracking = true;
+        sample(nextX, nextY, now, density, gain, linear);
+        return true;
     }
 
     void sample(float nextX, float nextY, long now, float density, float gain, boolean linear) {

@@ -96,6 +96,22 @@ public class KeyboardTranslator {
         KEY_MAP.put('?', new KeyReport((byte) 0x02, (byte) 0x38));
     }
 
+    // Derive shifted legends from the same US HID table used to send the key.
+    private static final char[] SHIFTED = new char[128];
+    static {
+        for (Map.Entry<Character, KeyReport> entry : KEY_MAP.entrySet()) {
+            KeyReport key = entry.getValue();
+            if (key.modifier == 2) SHIFTED[key.keyCode] = entry.getKey();
+        }
+    }
+
+    public static String shiftedLabel(String label) {
+        if (label.length() != 1) return label;
+        KeyReport key = KEY_MAP.get(label.charAt(0));
+        if (key == null || SHIFTED[key.keyCode] == 0) return label;
+        return String.valueOf(SHIFTED[key.keyCode]);
+    }
+
     /**
      * Normalize pasted text before typing:
      *  - Collapses CRLF (\r\n) and lone CR (\r) into single LF (\n) to prevent double-Enter

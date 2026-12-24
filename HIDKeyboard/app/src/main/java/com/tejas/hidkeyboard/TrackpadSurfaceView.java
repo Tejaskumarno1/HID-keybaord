@@ -98,14 +98,13 @@ public class TrackpadSurfaceView extends View {
     private float twoFingerLastY = 0f;
     private float startSpan;
     private int twoFingerMode; // 0 undecided, 1 scroll, 2 pinch
-    private long lastScrollTime;
+    private final WheelMotion wheel = new WheelMotion();
+    private boolean momentumEnabled = true;
     private float twoFingerLastSpan = 0f;
     private float multiFingerStartX = 0f;
     private float multiFingerStartY = 0f;
     private boolean multiFingerTriggered = false;
 
-    private float scrollAccumX = 0f;
-    private float scrollAccumY = 0f;
     private float scrollVelY = 0f;
     private float pinchAccum = 0f;
 
@@ -117,11 +116,11 @@ public class TrackpadSurfaceView extends View {
                 scrollVelY = 0f;
                 return;
             }
-            int tick = Math.round(scrollVelY);
+            int tick = (scrollVelY < 0 ? -1 : 1) * Math.round(Math.abs(scrollVelY));
             if (tick != 0 && listener != null) {
                 listener.onScroll(0, naturalScroll ? tick : -tick);
             }
-            scrollVelY *= 0.84f;
+            scrollVelY *= 0.76f;
             uiHandler.postDelayed(this, 24);
         }
     };
@@ -197,6 +196,10 @@ public class TrackpadSurfaceView extends View {
 
     public void setTrackpadListener(TrackpadListener listener) { this.listener = listener; }
     public void setPointerGain(float gain) { this.pointerGain = Math.max(0.5f, Math.min(3.5f, gain)); }
+    public void setMomentumEnabled(boolean enabled) {
+        momentumEnabled = enabled;
+        if (!enabled) uiHandler.removeCallbacks(inertiaRunnable);
+    }
     public void setScrollSpeed(float speed) { this.scrollSpeed = Math.max(0.5f, Math.min(4.0f, speed)); }
     public void setNaturalScroll(boolean natural) { this.naturalScroll = natural; }
     public void setTapToClickEnabled(boolean enabled) { this.tapToClickEnabled = enabled; }
@@ -353,7 +356,6 @@ public class TrackpadSurfaceView extends View {
                 uiHandler.removeCallbacks(inertiaRunnable);
                 uiHandler.removeCallbacks(edgeGlideRunnable);
                 scrollVelY = 0f;
-                lastScrollTime = 0;
                 edgeGlideX = 0f;
                 edgeGlideY = 0f;
                 edgeGlidingNow = false;
@@ -365,8 +367,7 @@ public class TrackpadSurfaceView extends View {
                 downX = touchX = event.getX();
                 downY = touchY = event.getY();
                 pointer.reset(downX, downY, nowMs);
-                scrollAccumX = 0f;
-                scrollAccumY = 0f;
+                wheel.reset(nowMs);
                 pinchAccum = 0f;
 
                 // Double-tap-and-hold -> Laptop-style Tap-to-Drag (holds LMB until finger lifts)
@@ -397,6 +398,7 @@ public class TrackpadSurfaceView extends View {
                     twoFingerLastSpan = distance(event.getX(0), event.getY(0), event.getX(1), event.getY(1));
                     startSpan = twoFingerLastSpan;
                     twoFingerMode = 0;
+                    wheel.reset(nowMs);
                     multiFingerStartX = twoFingerLastX;
                     multiFingerStartY = twoFingerLastY;
                     touchX = twoFingerLastX;
@@ -499,25 +501,9 @@ public class TrackpadSurfaceView extends View {
                             pinchAccum = 0f;
                         }
                     } else {
-                        scrollAccumX += dcx * scrollSpeed;
-                        scrollAccumY += dcy * scrollSpeed;
-                        float scrollStep = 16f * dp;
-                        int wh = 0;
-                        int wv = 0;
-                        if (Math.abs(scrollAccumY) >= scrollStep) {
-                            int ticks = (int) (scrollAccumY / scrollStep);
-                            scrollAccumY -= ticks * scrollStep;
-                            wv = naturalScroll ? ticks : -ticks;
-                            long elapsedMs = nowMs - lastScrollTime;
-                            scrollVelY = elapsedMs > 36 ? 0f : Math.max(-3f, Math.min(3f,
-                                    ticks * 20f / Math.max(8L, elapsedMs)));
-                            lastScrollTime = nowMs;
-                        }
-                        if (Math.abs(scrollAccumX) >= scrollStep) {
-                            int ticks = (int) (scrollAccumX / scrollStep);
-                            scrollAccumX -= ticks * scrollStep;
-                            wh = naturalScroll ? -ticks : ticks;
-                        }
+                        wheel.sample(dcx / dp, dcy / dp, scrollSpeed, nowMs);
+                        int wh = naturalScroll ? -wheel.horizontal : wheel.horizontal;
+                        int wv = naturalScroll ? wheel.vertical : -wheel.vertical;
                         if ((wh != 0 || wv != 0) && listener != null) {
                             listener.onScroll(wh, wv);
                             telemetryText = "2F Scroll V:" + wv + " H:" + wh;
@@ -535,8 +521,8 @@ public class TrackpadSurfaceView extends View {
                         float px = i == history ? x : event.getHistoricalX(i);
                         float py = i == history ? y : event.getHistoricalY(i);
                         long time = i == history ? nowMs : event.getHistoricalEventTime(i);
-                        if (Math.hypot(px - downX, py - downY) > 4f * dp) movedEnough = true;
-                        pointer.sample(px, py, time, dp, pointerGain, linear);
+                        if (pointer.touch(px, py, time, dp, pointerGain, linear,
+                                tapToClickEnabled && !tapDragActive)) movedEnough = true;
                         dx += pointer.dx;
                         dy += pointer.dy;
                     }
@@ -558,6 +544,14 @@ public class TrackpadSurfaceView extends View {
                 return true;
 
             case MotionEvent.ACTION_UP:
+                if (maxPointers == 1 && pointer.touch(event.getX(), event.getY(), nowMs, dp,
+                        pointerGain, linear, tapToClickEnabled && !tapDragActive)) {
+                    movedEnough = true;
+                    if (listener != null && (pointer.dx != 0 || pointer.dy != 0)) {
+                        listener.onCursorMove(pointer.dx, pointer.dy);
+                    }
+                }
+                // Fall through for shared cleanup. Cancellation never generates a click.
             case MotionEvent.ACTION_CANCEL:
                 touching = false;
                 edgeGlidingNow = false;
@@ -596,8 +590,9 @@ public class TrackpadSurfaceView extends View {
                         listener.onLeftTapClick();
                         telemetryText = "1F Tap: Left click";
                     }
-                } else if (maxPointers == 2 && nowMs - lastScrollTime < 50 && Math.abs(scrollVelY) >= 0.8f) {
-                    uiHandler.postDelayed(inertiaRunnable, 24);
+                } else if (momentumEnabled && maxPointers == 2 && twoFingerMode == 1) {
+                    scrollVelY = wheel.momentum(nowMs);
+                    if (scrollVelY != 0) uiHandler.postDelayed(inertiaRunnable, 24);
                 }
                 invalidate();
                 return true;

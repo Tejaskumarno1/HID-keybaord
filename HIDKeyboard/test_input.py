@@ -73,11 +73,53 @@ class InputCheck {
             mouse.click(4);
             expect("4:0:0:0:0");
             expect("0:0:0:0:0");
+            if (!mouse.timingSummary().contains("Failed sends: 2")) throw new AssertionError("Failure counter");
+            mouse.resetTiming();
+            mouse.addMove(254, -100);
+            expect("0:127:-50:0:0");
+            expect("0:127:-50:0:0");
+            if (!mouse.timingSummary().startsWith("2 motion reports")) throw new AssertionError("Report count");
+            mouse.addMove(1016, 504);
+            for (int i = 0; i < 4; i++) expect("0:127:63:0:0");
+            if (!mouse.timingSummary().contains("Clipped moves: 1")) throw new AssertionError("Clipping");
             if (!reports.isEmpty()) throw new AssertionError("Duplicate output");
         } finally {
             mouse.shutdown();
         }
+        StringBuilder typed = new StringBuilder();
+        TapOrder taps = new TapOrder(typed::append);
+        TapOrder.Tap a = taps.begin("a"), b = taps.begin("b");
+        taps.finish(b, false);
+        if (typed.length() != 0) throw new AssertionError("Premature tap");
+        taps.finish(a, false);
+        TapOrder.Tap c = taps.begin("c"), d = taps.begin("d");
+        taps.finish(d, false);
+        taps.finish(c, true);
+        TapOrder.Tap held = taps.begin("x");
+        taps.clear();
+        taps.finish(held, false);
+        if (!typed.toString().equals("abd")) throw new AssertionError("Tap order");
+        if (!KeyboardTranslator.shiftedLabel("1").equals("!") ||
+            !KeyboardTranslator.shiftedLabel("/").equals("?") ||
+            !KeyboardTranslator.shiftedLabel("a").equals("A") ||
+            !KeyboardTranslator.shiftedLabel("Space").equals("Space")) throw new AssertionError("Shift");
+        WheelMotion wheel = new WheelMotion();
+        wheel.reset(0);
+        for (int i = 1; i <= 12; i++) {
+            wheel.sample(2, 16, 1, i*10);
+            if (wheel.horizontal != 0 || wheel.vertical != 1) throw new AssertionError("Scroll axis");
+        }
+        if (wheel.momentum(124) <= 0 || wheel.momentum(200) != 0) throw new AssertionError("Momentum");
+        wheel.sample(-16, 0, 1, 135);
+        if (wheel.horizontal != -1 || wheel.vertical != 0) throw new AssertionError("Scroll turn");
+        wheel.reset(0);
+        wheel.sample(-16, 16, 1, 20);
+        if (wheel.horizontal != -1 || wheel.vertical != 1) throw new AssertionError("Diagonal");
         PointerMotion pointer = new PointerMotion();
+        pointer.reset(0, 0, 1);
+        if (pointer.touch(1, 0, 4, 1, 1, false, true) || pointer.dx != 0) throw new AssertionError("Tap drift");
+        if (!pointer.touch(3, 0, 8, 1, 1, false, true) || pointer.dx < 3) throw new AssertionError("Movement lost");
+        if (!pointer.touch(0, 0, 10, 1, 1, false, true)) throw new AssertionError("False tap after reversal");
         for (int steps : new int[]{1, 10, 100, 200}) {
             pointer.reset(0, 0, 0);
             int x = 0, y = 0;
@@ -113,7 +155,7 @@ class InputCheck {
         if (args.length > 0) {
             for (long ms : new long[]{4, 2, 4, 2}) {
                 BlockingQueue<Long> times = new LinkedBlockingQueue<>();
-                MouseDispatcher probe = new MouseDispatcher((b,x,y,v,h) -> {
+                MouseDispatcher probe = new MouseDispatcher((mask,x,y,v,h) -> {
                     times.offer(System.nanoTime());
                     return true;
                 });
@@ -132,7 +174,7 @@ class InputCheck {
                 }
             }
         }
-        System.out.println("PASS: keyboard, motion, button ownership, clicks, drag, overflow, wheel axes, retries, gyro filter");
+        System.out.println("PASS: timing counters, tap order, Shift, wheel, tap drift, keyboard, motion, button ownership, clicks, drag, overflow, wheel axes, retries, gyro filter");
     }
 }
 """
@@ -151,5 +193,5 @@ public class SystemClock {
 }""")
         (root / "InputCheck.java").write_text(CHECK)
         run(["javac", "-encoding", "UTF-8", "-d", root, *root.glob("*.java"),
-             SRC / "MouseDispatcher.java", SRC / "OneEuroFilter.java", SRC / "PointerMotion.java", SRC / "KeyboardTranslator.java"], check=True)
+             SRC / "MouseDispatcher.java", SRC / "OneEuroFilter.java", SRC / "PointerMotion.java", SRC / "KeyboardTranslator.java", SRC / "WheelMotion.java", SRC / "TapOrder.java"], check=True)
         run(["java", "-cp", root, "com.tejas.hidkeyboard.InputCheck", *sys.argv[1:]], check=True, timeout=45)

@@ -14,7 +14,12 @@ public class MouseDispatcher {
     private final Thread worker;
     private static final class Report {
         final int buttons, dx, dy, v, h;
+        final long born;
         Report(int buttons, int dx, int dy, int v, int h) {
+            this(buttons, dx, dy, v, h, -1);
+        }
+        Report(int buttons, int dx, int dy, int v, int h, long born) {
+            this.born = born;
             this.buttons = buttons;
             this.dx = dx;
             this.dy = dy;
@@ -29,6 +34,28 @@ public class MouseDispatcher {
     private boolean horizontalTurn;
     private long interval = 4;
     private boolean keepAlive, stopped;
+    private final int[] queueAge = new int[101];
+    private long firstPending = -1;
+    private int samples, failuresTotal, clipped, dropped;
+    private long pacingMs;
+
+    // The snapshot measures time inside this dispatcher only, never host latency.
+    public synchronized String timingSummary() {
+        int p95 = 0, observed = 0;
+        for (; p95 < 100; p95++) {
+            observed += queueAge[p95];
+            if (observed * 100L >= samples * 95L) break;
+        }
+        return samples + " motion reports  /  " + pacingMs + " ms target spacing"
+                + "\nQueue p95: " + (samples == 0 ? "no samples" : p95 == 100 ? "100+ ms" : p95 + " ms")
+                + "\nFailed sends: " + failuresTotal + "  /  Clipped moves: " + clipped
+                + "  /  Discarded reports: " + dropped;
+    }
+
+    public synchronized void resetTiming() {
+        java.util.Arrays.fill(queueAge, 0);
+        samples = failuresTotal = clipped = dropped = 0;
+    }
 
     public MouseDispatcher(TransportSink sink) {
         this.sink = sink;
@@ -38,6 +65,7 @@ public class MouseDispatcher {
 
     public synchronized void setTargetIntervalMs(long ms) {
         interval = Math.max(2, Math.min(25, ms));
+        pacingMs = interval;
         notifyAll();
     }
 
@@ -53,14 +81,25 @@ public class MouseDispatcher {
     }
 
     public synchronized void addMove(int dx, int dy) {
-        x = clamp(x + dx, 381);
-        y = clamp(y + dy, 381);
+        if ((dx | dy) == 0) return;
+        if (firstPending < 0) firstPending = SystemClock.uptimeMillis();
+        x += dx;
+        y += dy;
+        int peak = Math.max(Math.abs(x), Math.abs(y));
+        if (peak > 508) {
+            clipped++;
+            x = Math.round(x * (508f / peak));
+            y = Math.round(y * (508f / peak));
+        }
+        if ((x | y | vertical | horizontal) == 0) firstPending = -1;
         notifyAll();
     }
 
     public synchronized void addScroll(int v, int h) {
+        if (firstPending < 0) firstPending = SystemClock.uptimeMillis();
         vertical = clamp(vertical + v, 254);
         horizontal = clamp(horizontal + h, 254);
+        if ((x | y | vertical | horizontal) == 0) firstPending = -1;
         notifyAll();
     }
 
@@ -78,8 +117,10 @@ public class MouseDispatcher {
         int next = physicalButtons | (heldSources == 0 ? 0 : 1);
         if (next == buttons) return;
         // Shed stale motion before dropping clicks if the transport is blocked.
+        int queued = edges.size();
         if (edges.size() >= 32) edges.removeIf(r -> (r.dx | r.dy | r.v | r.h) != 0);
         if (edges.size() >= 128) edges.clear();
+        dropped += queued - edges.size();
         // Flush pre-click movement with the previous state, especially the end of a drag.
         while ((x | y | vertical | horizontal) != 0) edges.addLast(takeMotion());
         edges.addLast(new Report(next, 0, 0, 0, 0));
@@ -100,7 +141,10 @@ public class MouseDispatcher {
     }
 
     private Report takeMotion() {
-        int dx = clamp(x, 127), dy = clamp(y, 127), v = clamp(vertical, 127);
+        // Use a common scale so a long diagonal stays straight across HID packets.
+        int peak = Math.max(Math.abs(x), Math.abs(y));
+        float scale = peak > 127 ? 127f / peak : 1f;
+        int dx = Math.round(x * scale), dy = Math.round(y * scale), v = clamp(vertical, 127);
         // A horizontal wheel tick needs a separate Shift + wheel report on Bluetooth.
         int h = 0;
         if (horizontal != 0 && (horizontalTurn || (dx | dy | v) == 0)) {
@@ -112,7 +156,9 @@ public class MouseDispatcher {
         y -= dy;
         vertical -= v;
         horizontal -= h;
-        return new Report(buttons, dx, dy, v, h);
+        long born = firstPending;
+        if ((x | y | vertical | horizontal) == 0) firstPending = -1;
+        return new Report(buttons, dx, dy, v, h, born);
     }
 
     private void runLoop() {
@@ -139,6 +185,11 @@ public class MouseDispatcher {
                     continue;
                 }
                 report = edge ? edges.removeFirst() : takeMotion();
+                pacingMs = interval + backoff;
+                if (report.born >= 0) {
+                    queueAge[(int) Math.min(100L, now - report.born)]++;
+                    samples++;
+                }
             }
 
             last = SystemClock.uptimeMillis();
@@ -152,10 +203,13 @@ public class MouseDispatcher {
                 backoff = Math.min(16, backoff + 4);
                 retryAt = end + backoff;
                 synchronized (this) {
+                    failuresTotal++;
                     if (++failures <= 3) {
                         edges.addFirst(report);
                     } else {
                         // Drop stale gestures during a prolonged outage, retry the latest state.
+                        dropped += edges.size() + 1;
+                        firstPending = -1;
                         edges.clear();
                         edges.add(new Report(buttons, 0, 0, 0, 0));
                         x = y = vertical = horizontal = 0;
