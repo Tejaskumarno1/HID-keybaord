@@ -220,6 +220,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private float prevRotAzimuth = 0f;
     private float prevRotPitch = 0f;
     private final float[] rotMatrix = new float[9];
+    private final float[] remappedRotMatrix = new float[9];
     private final float[] rotOrientation = new float[3];
     private final OneEuroFilter gyroFilterX = new OneEuroFilter(1.2f, 0.08f, 1.0f);
     private final OneEuroFilter gyroFilterY = new OneEuroFilter(1.2f, 0.08f, 1.0f);
@@ -2833,10 +2834,13 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         findViewById(R.id.gyro_btn_recenter).setOnClickListener(v -> {
             gyroYawDeg = 0f;
             gyroPitchDeg = 0f;
+            gyroFracDx = 0f;
+            gyroFracDy = 0f;
+            gyroScrollAccum = 0f;
             gyroFilterX.reset();
             gyroFilterY.reset();
             gyroHorizonView.updateAttitude(0f, 0f, gyroClutchHeld);
-            gyroAttitudeReadout.setText("Yaw 0° · Pitch 0° · One-Euro filter");
+            gyroAttitudeReadout.setText("Yaw 0° · Pitch 0° · PUBG-3D");
             showTopToast("Gyro recentered");
         });
 
@@ -2844,6 +2848,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             int act = event.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
                 gyroClutchHeld = true;
+                gyroFracDx = 0f;
+                gyroFracDy = 0f;
+                gyroScrollAccum = 0f;
                 gyroFilterX.reset();
                 gyroFilterY.reset();
                 gyroClutchBtn.setBackgroundResource(R.drawable.u_bg_keycap_latched);
@@ -2853,6 +2860,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 return true;
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                 gyroClutchHeld = false;
+                gyroFracDx = 0f;
+                gyroFracDy = 0f;
+                gyroScrollAccum = 0f;
                 gyroClutchBtn.setBackgroundResource(R.drawable.u_bg_active);
                 gyroClutchTitle.setText("Hold thumb to steer cursor");
                 gyroClutchTitle.setTextColor(getColorCompat(R.color.g_text_primary));
@@ -3177,13 +3187,14 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 float nx = gx / mag;
                 float ny = gy / mag;
                 float nz = gz / mag;
-                if (!hasGravitySample) {
+                if (!hasGravitySample || !gravityFromAccelFallback) {
+                    // TYPE_GRAVITY is already hardware/HAL sensor-fused; use directly for zero phase lag.
                     gravUpX = nx;
                     gravUpY = ny;
                     gravUpZ = nz;
                     hasGravitySample = true;
                 } else {
-                    float alpha = gravityFromAccelFallback ? 0.15f : 0.35f;
+                    float alpha = 0.18f;
                     gravUpX += alpha * (nx - gravUpX);
                     gravUpY += alpha * (ny - gravUpY);
                     gravUpZ += alpha * (nz - gravUpZ);
@@ -3210,41 +3221,76 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         float rawYawRight = 0f; // Positive = turning phone RIGHT (dx > 0)
         float rawPitchUp = 0f;  // Positive = tilting phone UP    (dy < 0)
 
+        int rot = Surface.ROTATION_0;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && getDisplay() != null) {
+                rot = getDisplay().getRotation();
+            } else {
+                rot = getWindowManager().getDefaultDisplay().getRotation();
+            }
+        } catch (Exception ignored) {}
+
         if (!usingRotationVectorFallback && (type == Sensor.TYPE_GYROSCOPE || type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED)) {
             float wx = event.values[0];
             float wy = event.values[1];
             float wz = event.values[2];
 
-            int rot = Surface.ROTATION_0;
-            try {
-                rot = getWindowManager().getDefaultDisplay().getRotation();
-            } catch (Exception ignored) {}
-
-            // Fallback gravity default before first gravity event arrives
+            // Fallback gravity default before first gravity event arrives (45° handheld)
             float ux = gravUpX;
             float uy = gravUpY;
             float uz = gravUpZ;
             if (!hasGravitySample) {
-                if (rot == Surface.ROTATION_90) { ux = -0.707f; uy = 0f; uz = 0.707f; }
-                else if (rot == Surface.ROTATION_270) { ux = 0.707f; uy = 0f; uz = 0.707f; }
+                if (rot == Surface.ROTATION_90) { ux = 0.707f; uy = 0f; uz = 0.707f; }
+                else if (rot == Surface.ROTATION_270) { ux = -0.707f; uy = 0f; uz = 0.707f; }
+                else if (rot == Surface.ROTATION_180) { ux = 0f; uy = -0.707f; uz = 0.707f; }
                 else { ux = 0f; uy = 0.707f; uz = 0.707f; }
             }
 
-            // PUBG Mobile world-vertical yaw: dot product of angular velocity with true sky axis!
+            // PUBG Mobile world-vertical yaw: dot product of angular velocity with true sky axis.
             // Guarantees Left/Right NEVER turns into Up/Down at any holding angle or orientation.
             rawYawRight = -(wx * ux + wy * uy + wz * uz);
 
-            // Screen-horizontal pitch: dot product with current screen-RIGHT unit vector
+            // Screen-right unit vector in hardware sensor coordinates
+            float sx, sy, sz = 0f;
             if (rot == Surface.ROTATION_90) {
-                rawPitchUp = -wy; // Screen-right is -Y in landscape-left
+                sx = 0f; sy = -1f; // Screen-right is -Y in landscape-left
             } else if (rot == Surface.ROTATION_270) {
-                rawPitchUp = wy;  // Screen-right is +Y in landscape-right
+                sx = 0f; sy = 1f;  // Screen-right is +Y in landscape-right
+            } else if (rot == Surface.ROTATION_180) {
+                sx = -1f; sy = 0f; // Screen-right is -X in upside-down portrait
             } else {
-                rawPitchUp = wx;  // Screen-right is +X in portrait
+                sx = 1f; sy = 0f;  // Screen-right is +X in portrait
             }
+
+            // Gram-Schmidt orthogonalization against gravity u: keeps pitch horizon-level
+            // even when user holds the phone with natural wrist roll (zero yaw-to-pitch bleed).
+            float dotSU = sx * ux + sy * uy + sz * uz;
+            float rx = sx - dotSU * ux;
+            float ry = sy - dotSU * uy;
+            float rz = sz - dotSU * uz;
+            float rMag = (float) Math.sqrt(rx * rx + ry * ry + rz * rz);
+            if (rMag > 0.15f) {
+                rx /= rMag;
+                ry /= rMag;
+                rz /= rMag;
+            } else {
+                rx = sx;
+                ry = sy;
+                rz = sz;
+            }
+            rawPitchUp = wx * rx + wy * ry + wz * rz;
         } else if (usingRotationVectorFallback && (type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR)) {
             SensorManager.getRotationMatrixFromVector(rotMatrix, event.values);
-            SensorManager.getOrientation(rotMatrix, rotOrientation);
+            if (rot == Surface.ROTATION_90) {
+                SensorManager.remapCoordinateSystem(rotMatrix, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, remappedRotMatrix);
+            } else if (rot == Surface.ROTATION_270) {
+                SensorManager.remapCoordinateSystem(rotMatrix, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, remappedRotMatrix);
+            } else if (rot == Surface.ROTATION_180) {
+                SensorManager.remapCoordinateSystem(rotMatrix, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y, remappedRotMatrix);
+            } else {
+                System.arraycopy(rotMatrix, 0, remappedRotMatrix, 0, 9);
+            }
+            SensorManager.getOrientation(remappedRotMatrix, rotOrientation);
             float az = rotOrientation[0];
             float pi = rotOrientation[1];
             if (!hasPrevRotAngles) {
@@ -3418,6 +3464,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         findViewById(R.id.land_btn_zero).setOnClickListener(v -> {
             gyroYawDeg = 0f;
             gyroPitchDeg = 0f;
+            gyroFracDx = 0f;
+            gyroFracDy = 0f;
+            gyroScrollAccum = 0f;
             gyroFilterX.reset();
             gyroFilterY.reset();
             showTopToast("Gyro zeroed");
