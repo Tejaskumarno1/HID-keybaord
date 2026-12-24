@@ -256,10 +256,11 @@ public class BluetoothHidManager {
 
         BluetoothHidDeviceAppQosSettings qosSettings = null;
         if (useQos) {
+            // Low-latency 7.5ms (7500us) L2CAP interval for responsive trackpad & gyroscope mouse
             qosSettings = new BluetoothHidDeviceAppQosSettings(
                     BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-                    800, 9, 11250,
-                    11250, BluetoothHidDeviceAppQosSettings.MAX
+                    1200, 12, 7500,
+                    7500, BluetoothHidDeviceAppQosSettings.MAX
             );
         }
         
