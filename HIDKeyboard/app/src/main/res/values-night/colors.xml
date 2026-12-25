@@ -4,10 +4,10 @@
     <color name="g_deep">#0F0F10</color>
     <color name="g_page">#141415</color>
     <color name="g_card">#19191B</color>
-    <color name="g_raised">#232325</color>
-    <color name="g_active">#232325</color>
-    <color name="g_hairline">#14EDEDED</color>
-    <color name="g_hairline_active">#24EDEDED</color>
+    <color name="g_raised">#222225</color>
+    <color name="g_active">#2E2E33</color>
+    <color name="g_hairline">#16EDEDED</color>
+    <color name="g_hairline_active">#38EDEDED</color>
     <color name="g_hairline_strong">#26EDEDED</color>
     <color name="g_top_highlight">#14FFFFFF</color>
 

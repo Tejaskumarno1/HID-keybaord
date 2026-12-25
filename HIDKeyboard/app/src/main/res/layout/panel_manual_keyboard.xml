@@ -35,12 +35,18 @@
             <TextView
                 android:id="@+id/kbd_mod_indicator"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:paddingStart="9dp"
+                android:paddingEnd="9dp"
+                android:gravity="center"
                 android:text="8ms smooth"
                 android:textColor="@color/g_accent_ink"
                 android:textSize="11sp"
-                android:fontFamily="monospace" />
+                android:fontFamily="monospace"
+                android:background="@drawable/u_bg_raised"
+                android:clickable="true"
+                android:focusable="true" />
 
             <LinearLayout
                 android:id="@+id/btn_enter_landscape"

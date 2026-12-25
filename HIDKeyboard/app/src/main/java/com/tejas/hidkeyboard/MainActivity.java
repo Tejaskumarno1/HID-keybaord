@@ -3115,67 +3115,176 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
     }
 
-    private TextView buildDialogActionRow(String text, View.OnClickListener listener) {
+    private LinearLayout createThemedSettingsSheet(String title, BottomSheetDialog dialog) {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.u_bg_sheet);
+        root.setPadding(dp(16), dp(10), dp(16), dp(16));
+
+        View handle = new View(this);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = dp(12);
+        handle.setLayoutParams(hlp);
+        android.graphics.drawable.GradientDrawable handleBg = new android.graphics.drawable.GradientDrawable();
+        handleBg.setColor(getColorCompat(R.color.g_hairline_active));
+        handleBg.setCornerRadius(dp(2));
+        handle.setBackground(handleBg);
+        root.addView(handle);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.bottomMargin = dp(12);
+        header.setLayoutParams(hdrLp);
+
+        TextView titleTv = new TextView(this);
+        titleTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleTv.setText(title);
+        titleTv.setTextColor(getColorCompat(R.color.g_text_primary));
+        titleTv.setTextSize(15f);
+        titleTv.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        header.addView(titleTv);
+
+        TextView doneBtn = new TextView(this);
+        doneBtn.setText("Done");
+        doneBtn.setTextColor(getColorCompat(R.color.g_btn_primary_text));
+        doneBtn.setTextSize(12f);
+        doneBtn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        doneBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        doneBtn.setBackgroundResource(R.drawable.u_btn_primary_sm);
+        doneBtn.setClickable(true);
+        doneBtn.setFocusable(true);
+        doneBtn.setOnClickListener(v -> dialog.dismiss());
+        header.addView(doneBtn);
+        root.addView(header);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(body);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dialog.setContentView(root);
+        return body;
+    }
+
+    private void addSheetSectionLabel(LinearLayout parent, String label, int topMarginDp) {
         TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextColor(getColorCompat(R.color.g_text_primary));
-        tv.setTextSize(13f);
-        tv.setPadding(dp(12), dp(11), dp(12), dp(11));
-        tv.setBackgroundResource(R.drawable.u_bg_raised);
+        tv.setText(label);
+        tv.setTextColor(getColorCompat(R.color.g_text_muted));
+        tv.setTextSize(10.5f);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setLetterSpacing(0.06f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(topMarginDp);
+        lp.bottomMargin = dp(4);
+        tv.setLayoutParams(lp);
+        parent.addView(tv);
+    }
+
+    private void styleSheetSeekBar(SeekBar sb) {
+        android.content.res.ColorStateList accent = android.content.res.ColorStateList.valueOf(getColorCompat(R.color.g_accent));
+        sb.setThumbTintList(accent);
+        sb.setProgressTintList(accent);
+        sb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(getColorCompat(R.color.g_hairline_strong)));
+    }
+
+    private LinearLayout buildSheetRow(String label, String badgeText, boolean active, java.util.function.Consumer<TextView> onTap) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(10), dp(10));
+        row.setBackgroundResource(R.drawable.u_bg_raised_btn);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(6);
-        tv.setLayoutParams(lp);
-        tv.setClickable(true);
-        tv.setFocusable(true);
-        tv.setOnClickListener(listener);
-        return tv;
+        row.setLayoutParams(lp);
+        row.setClickable(true);
+        row.setFocusable(true);
+
+        TextView lbl = new TextView(this);
+        lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        lbl.setText(label);
+        lbl.setTextColor(getColorCompat(R.color.g_text_primary));
+        lbl.setTextSize(12.5f);
+        row.addView(lbl);
+
+        TextView badge = new TextView(this);
+        applySheetBadgeStyle(badge, badgeText, active);
+        row.addView(badge);
+
+        row.setOnClickListener(v -> {
+            playKeyFeedback();
+            onTap.accept(badge);
+        });
+        return row;
+    }
+
+    private void applySheetBadgeStyle(TextView badge, String text, boolean active) {
+        badge.setText(text);
+        badge.setTextSize(11f);
+        badge.setTypeface(android.graphics.Typeface.MONOSPACE);
+        badge.setPadding(dp(9), dp(4), dp(9), dp(4));
+        badge.setBackgroundResource(active ? R.drawable.u_bg_keycap_latched : R.drawable.u_bg_raised_sm);
+        badge.setTextColor(getColorCompat(active ? R.color.g_accent_ink : R.color.g_text_muted));
     }
 
     private void showMouseSettingsDialog() {
-        ScrollView sv = new ScrollView(this);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        container.setPadding(pad, dp(10), pad, dp(10));
-        sv.addView(container);
+        BottomSheetDialog dialog = new BottomSheetDialog(this, R.style.Theme_HIDKeyboard_BottomSheet);
+        LinearLayout container = createThemedSettingsSheet("Mouse & Multi-Gesture Settings", dialog);
+
+        addSheetSectionLabel(container, "POINTER & SCROLL", 0);
+
+        LinearLayout sliderCard = new LinearLayout(this);
+        sliderCard.setOrientation(LinearLayout.VERTICAL);
+        sliderCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        sliderCard.setBackgroundResource(R.drawable.u_bg_raised);
+        container.addView(sliderCard);
 
         TextView gainLbl = new TextView(this);
-        gainLbl.setText(String.format(Locale.US, "Pointer speed: %.1fx", trackpadGain));
+        gainLbl.setText(String.format(Locale.US, "Pointer speed · %.1fx", trackpadGain));
         gainLbl.setTextColor(getColorCompat(R.color.g_text_primary));
-        gainLbl.setTextSize(13f);
-        container.addView(gainLbl);
+        gainLbl.setTextSize(12.5f);
+        gainLbl.setTypeface(android.graphics.Typeface.MONOSPACE);
+        sliderCard.addView(gainLbl);
 
         SeekBar gainBar = new SeekBar(this);
         gainBar.setMax(45);
         gainBar.setProgress(Math.round((trackpadGain - 0.5f) * 10f));
+        styleSheetSeekBar(gainBar);
         gainBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 setTrackpadGain(0.5f + progress * 0.1f);
-                gainLbl.setText(String.format(Locale.US, "Pointer speed: %.1fx", trackpadGain));
+                gainLbl.setText(String.format(Locale.US, "Pointer speed · %.1fx", trackpadGain));
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(SeekBar seekBar) {}
         });
-        container.addView(gainBar);
+        sliderCard.addView(gainBar);
 
         TextView scrollLbl = new TextView(this);
-        scrollLbl.setPadding(0, dp(10), 0, 0);
-        scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed: %.1fx", trackpadScrollSpeed));
+        scrollLbl.setPadding(0, dp(8), 0, 0);
+        scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed · %.1fx", trackpadScrollSpeed));
         scrollLbl.setTextColor(getColorCompat(R.color.g_text_primary));
-        scrollLbl.setTextSize(13f);
-        container.addView(scrollLbl);
+        scrollLbl.setTextSize(12.5f);
+        scrollLbl.setTypeface(android.graphics.Typeface.MONOSPACE);
+        sliderCard.addView(scrollLbl);
 
         SeekBar scrollBar = new SeekBar(this);
         scrollBar.setMax(35);
         scrollBar.setProgress(Math.round((trackpadScrollSpeed - 0.5f) * 10f));
+        styleSheetSeekBar(scrollBar);
         scrollBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 trackpadScrollSpeed = 0.5f + progress * 0.1f;
                 syncTrackpadGestureConfig();
-                scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed: %.1fx", trackpadScrollSpeed));
+                scrollLbl.setText(String.format(Locale.US, "2-Finger scroll speed · %.1fx", trackpadScrollSpeed));
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override
@@ -3183,58 +3292,63 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_TRACKPAD_SCROLL_SPEED, trackpadScrollSpeed).apply();
             }
         });
-        container.addView(scrollBar);
+        sliderCard.addView(scrollBar);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Mouse & Multi-Gesture Settings")
-                .setView(sv)
-                .setPositiveButton("Done", null)
-                .create();
-
-        TextView rowNat = buildDialogActionRow("Natural scrolling: " + (isNaturalScroll ? "ON" : "OFF"), v -> {
+        container.addView(pointerModeRow());
+        container.addView(buildSheetRow("Natural scrolling", isNaturalScroll ? "ON" : "OFF", isNaturalScroll, badge -> {
             isNaturalScroll = !isNaturalScroll;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NATURAL_SCROLL, isNaturalScroll).apply();
             updateNaturalScrollUi();
             syncTrackpadGestureConfig();
-            ((TextView) v).setText("Natural scrolling: " + (isNaturalScroll ? "ON" : "OFF"));
-        });
-        TextView row1f = buildDialogActionRow("1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"), v -> {
+            applySheetBadgeStyle(badge, isNaturalScroll ? "ON" : "OFF", isNaturalScroll);
+        }));
+        container.addView(buildSheetRow("Scroll momentum", momentumEnabled ? "ON" : "OFF", momentumEnabled, badge -> {
+            momentumEnabled = !momentumEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_MOMENTUM, momentumEnabled).apply();
+            syncTrackpadGestureConfig();
+            applySheetBadgeStyle(badge, momentumEnabled ? "ON" : "OFF", momentumEnabled);
+        }));
+
+        addSheetSectionLabel(container, "MULTI-FINGER GESTURES", 12);
+        container.addView(buildSheetRow("1-Finger tap to click", padTapClickEnabled ? "ON" : "OFF", padTapClickEnabled, badge -> {
             padTapClickEnabled = !padTapClickEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_TAP_CLICK, padTapClickEnabled).apply();
             syncTrackpadGestureConfig();
-            ((TextView) v).setText("1-Finger tap to click: " + (padTapClickEnabled ? "ON" : "OFF"));
-        });
-        TextView row2f = buildDialogActionRow("2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"), v -> {
-            padTwoFingerRightEnabled = !padTwoFingerRightEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_2F_RIGHT, padTwoFingerRightEnabled).apply();
-            syncTrackpadGestureConfig();
-            ((TextView) v).setText("2-Finger tap right-click: " + (padTwoFingerRightEnabled ? "ON" : "OFF"));
-        });
-        TextView rowPinch = buildDialogActionRow("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"), v -> {
-            padPinchZoomEnabled = !padPinchZoomEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_PINCH_ZOOM, padPinchZoomEnabled).apply();
-            syncTrackpadGestureConfig();
-            ((TextView) v).setText("2-Finger pinch to zoom: " + (padPinchZoomEnabled ? "ON" : "OFF"));
-        });
-        TextView row3f = buildDialogActionRow("3F & 4F OS multi-gestures: " + (padThreeFingerEnabled ? "ON" : "OFF"), v -> {
-            padThreeFingerEnabled = !padThreeFingerEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_3F_GESTURES, padThreeFingerEnabled).apply();
-            syncTrackpadGestureConfig();
-            ((TextView) v).setText("3F & 4F OS multi-gestures: " + (padThreeFingerEnabled ? "ON" : "OFF"));
-        });
-        TextView rowEdge = buildDialogActionRow("Edge auto-glide (bezel assist): " + (padEdgeGlideEnabled ? "ON" : "OFF"), v -> {
-            padEdgeGlideEnabled = !padEdgeGlideEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_EDGE_GLIDE, padEdgeGlideEnabled).apply();
-            syncTrackpadGestureConfig();
-            ((TextView) v).setText("Edge auto-glide (bezel assist): " + (padEdgeGlideEnabled ? "ON" : "OFF"));
-        });
-        TextView rowDrag = buildDialogActionRow("Double-tap & hold (Tap-to-Drag): " + (padTapDragEnabled ? "ON" : "OFF"), v -> {
+            applySheetBadgeStyle(badge, padTapClickEnabled ? "ON" : "OFF", padTapClickEnabled);
+        }));
+        container.addView(buildSheetRow("Double-tap & hold (Tap-to-Drag)", padTapDragEnabled ? "ON" : "OFF", padTapDragEnabled, badge -> {
             padTapDragEnabled = !padTapDragEnabled;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_TAP_DRAG, padTapDragEnabled).apply();
             syncTrackpadGestureConfig();
-            ((TextView) v).setText("Double-tap & hold (Tap-to-Drag): " + (padTapDragEnabled ? "ON" : "OFF"));
-        });
-        TextView rowRate = buildDialogActionRow(getBtReportRateLabel(), v -> {
+            applySheetBadgeStyle(badge, padTapDragEnabled ? "ON" : "OFF", padTapDragEnabled);
+        }));
+        container.addView(buildSheetRow("Edge auto-glide (bezel assist)", padEdgeGlideEnabled ? "ON" : "OFF", padEdgeGlideEnabled, badge -> {
+            padEdgeGlideEnabled = !padEdgeGlideEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_EDGE_GLIDE, padEdgeGlideEnabled).apply();
+            syncTrackpadGestureConfig();
+            applySheetBadgeStyle(badge, padEdgeGlideEnabled ? "ON" : "OFF", padEdgeGlideEnabled);
+        }));
+        container.addView(buildSheetRow("2-Finger tap right-click", padTwoFingerRightEnabled ? "ON" : "OFF", padTwoFingerRightEnabled, badge -> {
+            padTwoFingerRightEnabled = !padTwoFingerRightEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_2F_RIGHT, padTwoFingerRightEnabled).apply();
+            syncTrackpadGestureConfig();
+            applySheetBadgeStyle(badge, padTwoFingerRightEnabled ? "ON" : "OFF", padTwoFingerRightEnabled);
+        }));
+        container.addView(buildSheetRow("2-Finger pinch to zoom", padPinchZoomEnabled ? "ON" : "OFF", padPinchZoomEnabled, badge -> {
+            padPinchZoomEnabled = !padPinchZoomEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_PINCH_ZOOM, padPinchZoomEnabled).apply();
+            syncTrackpadGestureConfig();
+            applySheetBadgeStyle(badge, padPinchZoomEnabled ? "ON" : "OFF", padPinchZoomEnabled);
+        }));
+        container.addView(buildSheetRow("3F & 4F OS multi-gestures", padThreeFingerEnabled ? "ON" : "OFF", padThreeFingerEnabled, badge -> {
+            padThreeFingerEnabled = !padThreeFingerEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_PAD_3F_GESTURES, padThreeFingerEnabled).apply();
+            syncTrackpadGestureConfig();
+            applySheetBadgeStyle(badge, padThreeFingerEnabled ? "ON" : "OFF", padThreeFingerEnabled);
+        }));
+
+        addSheetSectionLabel(container, "BLUETOOTH & DIAGNOSTICS", 12);
+        container.addView(buildSheetRow("BT Report Rate", getBtReportRateBadge(), btMouseIntervalMs == 0L, badge -> {
             switch ((int) btMouseIntervalMs) {
                 case 0: btMouseIntervalMs = 8; break;
                 case 8: btMouseIntervalMs = 10; break;
@@ -3245,29 +3359,9 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             }
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(PREF_BT_MOUSE_INTERVAL_MS, btMouseIntervalMs).apply();
             syncGyroAndMousePipelineState();
-            ((TextView) v).setText(getBtReportRateLabel());
-        });
-        TextView rowTest = buildDialogActionRow("Test mouse cursor wiggle (+24 / -24)", v -> {
-            dialog.dismiss();
-            testMouseCursorWiggle();
-        });
-
-        container.addView(rowNat);
-        container.addView(buildDialogActionRow("Scroll momentum: " + (momentumEnabled ? "ON" : "OFF"), v -> {
-            momentumEnabled = !momentumEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_MOMENTUM, momentumEnabled).apply();
-            syncTrackpadGestureConfig();
-            ((TextView) v).setText("Scroll momentum: " + (momentumEnabled ? "ON" : "OFF"));
+            applySheetBadgeStyle(badge, getBtReportRateBadge(), btMouseIntervalMs == 0L);
         }));
-        container.addView(row1f);
-        container.addView(rowDrag);
-        container.addView(rowEdge);
-        container.addView(row2f);
-        container.addView(rowPinch);
-        container.addView(row3f);
-        container.addView(pointerModeRow());
-        container.addView(rowRate);
-        container.addView(buildDialogActionRow("Pointer timing and dropped reports", v -> {
+        container.addView(buildSheetRow("Pointer timing & dropped reports", "Inspect", false, badge -> {
             if (!isCurrentModeConnected() || currentMode == MODE_USB) {
                 showTopToast("Connect Bluetooth or Wi-Fi to check timing");
                 return;
@@ -3279,26 +3373,29 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                     .setNegativeButton("Reset", (d, which) -> target.resetTiming())
                     .setPositiveButton("Done", null).show();
         }));
-        container.addView(rowTest);
+        container.addView(buildSheetRow("Test cursor wiggle (+24 / -24)", "Run", false, badge -> {
+            dialog.dismiss();
+            testMouseCursorWiggle();
+        }));
+
         dialog.show();
     }
 
-    private TextView pointerModeRow() {
-        return buildDialogActionRow(linearPointer ? "Pointer: Linear" : "Pointer: Accelerated", v -> {
+    private View pointerModeRow() {
+        return buildSheetRow("Pointer curve", linearPointer ? "Linear" : "Accelerated", !linearPointer, badge -> {
             linearPointer = !linearPointer;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LINEAR, linearPointer).apply();
             syncTrackpadGestureConfig();
-            ((TextView) v).setText(linearPointer ? "Pointer: Linear" : "Pointer: Accelerated");
+            applySheetBadgeStyle(badge, linearPointer ? "Linear" : "Accelerated", !linearPointer);
         });
     }
 
-    private String getBtReportRateLabel() {
+    private String getBtReportRateBadge() {
         if (btMouseIntervalMs == 0L) {
             long eff = isMacHost ? 12L : 8L;
-            return "BT Report Rate: Auto (" + eff + " ms · " + (isMacHost ? "macOS" : "Win/Lin") + ")";
+            return "Auto · " + eff + "ms";
         }
-        return "BT Report Rate: " + btMouseIntervalMs + " ms (up to "
-                + (1000 / btMouseIntervalMs) + " Hz)";
+        return btMouseIntervalMs + "ms · " + (1000 / btMouseIntervalMs) + "Hz";
     }
 
     private void testMouseCursorWiggle() {
@@ -3794,27 +3891,33 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private void showLandscapeGyroSettingsDialog() {
-        ScrollView sv = new ScrollView(this);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(16);
-        container.setPadding(pad, dp(10), pad, dp(10));
-        sv.addView(container);
+        BottomSheetDialog dialog = new BottomSheetDialog(this, R.style.Theme_HIDKeyboard_BottomSheet);
+        LinearLayout container = createThemedSettingsSheet("Landscape Gyro & Keyboard", dialog);
+
+        addSheetSectionLabel(container, "GYROSCOPE & CONTROLS", 0);
+
+        LinearLayout sensCard = new LinearLayout(this);
+        sensCard.setOrientation(LinearLayout.VERTICAL);
+        sensCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        sensCard.setBackgroundResource(R.drawable.u_bg_raised);
+        container.addView(sensCard);
 
         TextView sensLabel = new TextView(this);
-        sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity: %.1fx", landGyroSensitivity));
+        sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity · %.1fx", landGyroSensitivity));
         sensLabel.setTextColor(getColorCompat(R.color.g_text_primary));
-        sensLabel.setTextSize(13f);
-        container.addView(sensLabel);
+        sensLabel.setTextSize(12.5f);
+        sensLabel.setTypeface(android.graphics.Typeface.MONOSPACE);
+        sensCard.addView(sensLabel);
 
         SeekBar sb = new SeekBar(this);
         sb.setMax(25);
         sb.setProgress(Math.round((landGyroSensitivity - 0.5f) * 10f));
+        styleSheetSeekBar(sb);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 landGyroSensitivity = 0.5f + (progress * 0.1f);
-                sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity: %.1fx", landGyroSensitivity));
+                sensLabel.setText(String.format(Locale.US, "Gyroscope sensitivity · %.1fx", landGyroSensitivity));
                 updateLandscapeSensLabel();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
@@ -3823,60 +3926,51 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putFloat(PREF_LAND_SENS, landGyroSensitivity).apply();
             }
         });
-        container.addView(sb);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Landscape Gyro & Keyboard")
-                .setView(sv)
-                .setPositiveButton("Done", null)
-                .create();
+        sensCard.addView(sb);
 
         container.addView(pointerModeRow());
-        container.addView(buildDialogActionRow("Hold to steer: " + holdToPadMs + " ms", v -> {
+        container.addView(buildSheetRow("Hold key to steer (Trackpad)", holdToPadMs + " ms", true, badge -> {
             holdToPadMs = holdToPadMs == 120 ? 180 : holdToPadMs == 180 ? 240 : 120;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(PREF_HOLD_PAD, holdToPadMs).apply();
-            ((TextView) v).setText("Hold to steer: " + holdToPadMs + " ms");
+            applySheetBadgeStyle(badge, holdToPadMs + " ms", true);
         }));
-        container.addView(buildDialogActionRow(
-                "Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"), v -> {
-                    landAutoFreezeOnType = !landAutoFreezeOnType;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_AUTOFREEZE, landAutoFreezeOnType).apply();
-                    ((TextView) v).setText("Auto-freeze gyro while typing: " + (landAutoFreezeOnType ? "ON (350ms)" : "OFF (Always live)"));
-                }));
-        container.addView(buildDialogActionRow(
-                "Key tick sound & haptics: " + (keyFeedbackEnabled ? "ON" : "OFF"), v -> {
-                    keyFeedbackEnabled = !keyFeedbackEnabled;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_KEY_FEEDBACK, keyFeedbackEnabled).apply();
-                    ((TextView) v).setText("Key tick sound & haptics: " + (keyFeedbackEnabled ? "ON" : "OFF"));
-                }));
-        container.addView(buildDialogActionRow(
-                "Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"), v -> {
-                    gyroTiltScroll = !gyroTiltScroll;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_TILT_SCROLL, gyroTiltScroll).apply();
-                    updateGyroToggleUi();
-                    ((TextView) v).setText("Tilt-scroll mode: " + (gyroTiltScroll ? "ON" : "OFF"));
-                }));
-        container.addView(buildDialogActionRow(
-                "Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"), v -> {
-                    gyroInvertY = !gyroInvertY;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_INVERT_Y, gyroInvertY).apply();
-                    updateGyroToggleUi();
-                    ((TextView) v).setText("Invert Gyro Y-axis: " + (gyroInvertY ? "ON" : "OFF"));
-                }));
-        container.addView(buildDialogActionRow(
-                "Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"), v -> {
-                    landVolMirrorClicks = !landVolMirrorClicks;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_VOL_CLICKS, landVolMirrorClicks).apply();
-                    ((TextView) v).setText("Volume buttons = Left / Right click: " + (landVolMirrorClicks ? "ON" : "OFF"));
-                }));
-        container.addView(buildDialogActionRow("Customize keyboard keys (Edit mode)", v -> {
+        container.addView(buildSheetRow("Auto-freeze gyro while typing", landAutoFreezeOnType ? "350ms" : "OFF", landAutoFreezeOnType, badge -> {
+            landAutoFreezeOnType = !landAutoFreezeOnType;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_AUTOFREEZE, landAutoFreezeOnType).apply();
+            applySheetBadgeStyle(badge, landAutoFreezeOnType ? "350ms" : "OFF", landAutoFreezeOnType);
+        }));
+        container.addView(buildSheetRow("Key tick sound & haptics", keyFeedbackEnabled ? "ON" : "OFF", keyFeedbackEnabled, badge -> {
+            keyFeedbackEnabled = !keyFeedbackEnabled;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_KEY_FEEDBACK, keyFeedbackEnabled).apply();
+            applySheetBadgeStyle(badge, keyFeedbackEnabled ? "ON" : "OFF", keyFeedbackEnabled);
+        }));
+        container.addView(buildSheetRow("Tilt-scroll mode", gyroTiltScroll ? "ON" : "OFF", gyroTiltScroll, badge -> {
+            gyroTiltScroll = !gyroTiltScroll;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_TILT_SCROLL, gyroTiltScroll).apply();
+            updateGyroToggleUi();
+            applySheetBadgeStyle(badge, gyroTiltScroll ? "ON" : "OFF", gyroTiltScroll);
+        }));
+        container.addView(buildSheetRow("Invert Gyro Y-axis", gyroInvertY ? "ON" : "OFF", gyroInvertY, badge -> {
+            gyroInvertY = !gyroInvertY;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_GYRO_INVERT_Y, gyroInvertY).apply();
+            updateGyroToggleUi();
+            applySheetBadgeStyle(badge, gyroInvertY ? "ON" : "OFF", gyroInvertY);
+        }));
+        container.addView(buildSheetRow("Volume buttons = Left / Right click", landVolMirrorClicks ? "ON" : "OFF", landVolMirrorClicks, badge -> {
+            landVolMirrorClicks = !landVolMirrorClicks;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_LAND_VOL_CLICKS, landVolMirrorClicks).apply();
+            applySheetBadgeStyle(badge, landVolMirrorClicks ? "ON" : "OFF", landVolMirrorClicks);
+        }));
+
+        addSheetSectionLabel(container, "CUSTOM KEYBOARD LAYOUT", 12);
+        container.addView(buildSheetRow("Customize keyboard keys", "Edit", false, badge -> {
             dialog.dismiss();
             landEditMode = true;
             landBtnEditDone.setVisibility(View.VISIBLE);
             buildLandscapeKeyboardRows();
             showTopToast("Tap any key to remap it");
         }));
-        container.addView(buildDialogActionRow("Reset custom keyboard to default", v -> {
+        container.addView(buildSheetRow("Reset custom keys to default", "Reset", false, badge -> {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
             SharedPreferences.Editor ed = prefs.edit();
             for (String k : prefs.getAll().keySet()) {

@@ -80,7 +80,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="12dp"
+        android:padding="14dp"
         android:layout_marginBottom="12dp"
         android:background="@drawable/u_bg_card">
 
@@ -94,7 +94,7 @@
             <TextView
                 android:id="@+id/pad_gesture_1"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:gravity="center"
                 android:text="Mission Ctrl"
@@ -109,7 +109,7 @@
             <TextView
                 android:id="@+id/pad_gesture_2"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:gravity="center"
@@ -125,7 +125,7 @@
             <TextView
                 android:id="@+id/pad_gesture_3"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:gravity="center"
@@ -141,7 +141,7 @@
             <TextView
                 android:id="@+id/pad_gesture_4"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:gravity="center"
@@ -288,7 +288,7 @@
             <TextView
                 android:id="@+id/pad_toggle_natural"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:paddingStart="8dp"
                 android:paddingEnd="8dp"
                 android:gravity="center"
@@ -303,7 +303,7 @@
             <TextView
                 android:id="@+id/pad_btn_settings"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="6dp"
                 android:paddingStart="9dp"
                 android:paddingEnd="9dp"
@@ -324,7 +324,7 @@
             <TextView
                 android:id="@+id/pad_gain_10"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:paddingStart="8dp"
                 android:paddingEnd="8dp"
                 android:gravity="center"
@@ -339,7 +339,7 @@
             <TextView
                 android:id="@+id/pad_gain_15"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="4dp"
                 android:paddingStart="8dp"
                 android:paddingEnd="8dp"
@@ -355,7 +355,7 @@
             <TextView
                 android:id="@+id/pad_gain_22"
                 android:layout_width="wrap_content"
-                android:layout_height="30dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="4dp"
                 android:paddingStart="8dp"
                 android:paddingEnd="8dp"
