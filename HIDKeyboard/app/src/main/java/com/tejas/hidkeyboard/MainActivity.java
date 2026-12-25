@@ -214,7 +214,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean padTapDragEnabled = true;
     private boolean dragLocked = false;
     private long holdGapMs = 2L;
-    private long btMouseIntervalMs = 2L;
+    private long btMouseIntervalMs = 8L; // 8ms (125Hz) matches native 7.5ms BT HID radio slots with zero L2CAP stalls
     private final boolean[] latchedMods = new boolean[4];
     private final StringBuilder liveStreamBuffer = new StringBuilder();
     private boolean suppressLiveWatcher = false;
@@ -2423,7 +2423,11 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         gyroInvertY = prefs.getBoolean(PREF_GYRO_INVERT_Y, false);
         gyroTiltScroll = prefs.getBoolean(PREF_GYRO_TILT_SCROLL, false);
         landVolMirrorClicks = prefs.getBoolean(PREF_LAND_VOL_CLICKS, true);
-        btMouseIntervalMs = prefs.getLong(PREF_BT_MOUSE_INTERVAL_MS, 2L);
+        btMouseIntervalMs = prefs.getLong(PREF_BT_MOUSE_INTERVAL_MS, 8L);
+        if (btMouseIntervalMs < 8L && !prefs.getBoolean("bt_rate_migrated_v214", false)) {
+            btMouseIntervalMs = 8L;
+            prefs.edit().putLong(PREF_BT_MOUSE_INTERVAL_MS, 8L).putBoolean("bt_rate_migrated_v214", true).apply();
+        }
 
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -2532,7 +2536,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
 
         if (mouseDispatcher != null) {
-            mouseDispatcher.setTargetIntervalMs(currentMode == MODE_WIFI ? 4L : btMouseIntervalMs);
+            mouseDispatcher.setTargetIntervalMs(currentMode == MODE_WIFI ? 8L : btMouseIntervalMs);
             boolean btActivePointerSurface = foreground && (currentMode == MODE_BLUETOOTH)
                     && hidManager != null && hidManager.isConnected()
                     && (currentWorkspace == WS_MOUSE || currentWorkspace == WS_SPLIT || isLandscapeDeckOpen);

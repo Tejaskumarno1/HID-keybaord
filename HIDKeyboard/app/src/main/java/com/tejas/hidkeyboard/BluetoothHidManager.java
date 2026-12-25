@@ -261,12 +261,12 @@ public class BluetoothHidManager {
 
         BluetoothHidDeviceAppQosSettings outQos = null;
         if (useQos) {
-            // Best effort, in octets/s and microseconds. Budget for 500 mouse reports/s,
-            // key-down/up bursts and media keys. The host may negotiate other values.
+            // Best effort, in octets/s and microseconds. Matched to native 7.5ms (7500us)
+            // BR/EDR HID interrupt slot rate to eliminate L2CAP buffer-bloat stalls.
             outQos = new BluetoothHidDeviceAppQosSettings(
                     BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-                    8000, 64, 16000,
-                    4000, BluetoothHidDeviceAppQosSettings.MAX
+                    1600, 16, 8000,
+                    7500, BluetoothHidDeviceAppQosSettings.MAX
             );
         }
         
