@@ -214,7 +214,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     private boolean padTapDragEnabled = true;
     private boolean dragLocked = false;
     private long holdGapMs = 2L;
-    private long btMouseIntervalMs = 8L; // 8ms (125Hz) matches native 7.5ms BT HID radio slots with zero L2CAP stalls
+    private long btMouseIntervalMs = 0L; // 0 = Auto (12ms macOS / 8ms Win-Linux), or explicit ms override
     private final boolean[] latchedMods = new boolean[4];
     private final StringBuilder liveStreamBuffer = new StringBuilder();
     private boolean suppressLiveWatcher = false;
@@ -2423,10 +2423,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         gyroInvertY = prefs.getBoolean(PREF_GYRO_INVERT_Y, false);
         gyroTiltScroll = prefs.getBoolean(PREF_GYRO_TILT_SCROLL, false);
         landVolMirrorClicks = prefs.getBoolean(PREF_LAND_VOL_CLICKS, true);
-        btMouseIntervalMs = prefs.getLong(PREF_BT_MOUSE_INTERVAL_MS, 8L);
-        if (btMouseIntervalMs < 8L && !prefs.getBoolean("bt_rate_migrated_v214", false)) {
-            btMouseIntervalMs = 8L;
-            prefs.edit().putLong(PREF_BT_MOUSE_INTERVAL_MS, 8L).putBoolean("bt_rate_migrated_v214", true).apply();
+        btMouseIntervalMs = prefs.getLong(PREF_BT_MOUSE_INTERVAL_MS, 0L);
+        if (!prefs.getBoolean("bt_rate_migrated_v215", false)) {
+            btMouseIntervalMs = 0L;
+            prefs.edit().putLong(PREF_BT_MOUSE_INTERVAL_MS, 0L).putBoolean("bt_rate_migrated_v215", true).apply();
         }
 
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -2477,6 +2477,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             isMacHost = !isMacHost;
             saveCurrentHostOsProfile();
             applyHostOsLabels();
+            syncGyroAndMousePipelineState();
             showTopToast(isMacHost ? "Keymap: macOS / MacBook" : "Keymap: Windows / Linux");
         });
 
@@ -2536,7 +2537,8 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         }
 
         if (mouseDispatcher != null) {
-            mouseDispatcher.setTargetIntervalMs(currentMode == MODE_WIFI ? 8L : btMouseIntervalMs);
+            long effectiveBtMs = (btMouseIntervalMs == 0L) ? (isMacHost ? 12L : 8L) : btMouseIntervalMs;
+            mouseDispatcher.setTargetIntervalMs(currentMode == MODE_WIFI ? 8L : effectiveBtMs);
             boolean btActivePointerSurface = foreground && (currentMode == MODE_BLUETOOTH)
                     && hidManager != null && hidManager.isConnected()
                     && (currentWorkspace == WS_MOUSE || currentWorkspace == WS_SPLIT || isLandscapeDeckOpen);
@@ -2559,6 +2561,7 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
             }
         }
         applyHostOsLabels();
+        syncGyroAndMousePipelineState();
     }
 
     private void saveCurrentHostOsProfile() {
@@ -3233,12 +3236,12 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
         });
         TextView rowRate = buildDialogActionRow(getBtReportRateLabel(), v -> {
             switch ((int) btMouseIntervalMs) {
-                case 2: btMouseIntervalMs = 4; break;
-                case 4: btMouseIntervalMs = 8; break;
+                case 0: btMouseIntervalMs = 8; break;
                 case 8: btMouseIntervalMs = 10; break;
-                case 10: btMouseIntervalMs = 14; break;
+                case 10: btMouseIntervalMs = 12; break;
+                case 12: btMouseIntervalMs = 14; break;
                 case 14: btMouseIntervalMs = 18; break;
-                default: btMouseIntervalMs = 2;
+                default: btMouseIntervalMs = 0;
             }
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(PREF_BT_MOUSE_INTERVAL_MS, btMouseIntervalMs).apply();
             syncGyroAndMousePipelineState();
@@ -3290,6 +3293,10 @@ public class MainActivity extends AppCompatActivity implements SensorEventListen
     }
 
     private String getBtReportRateLabel() {
+        if (btMouseIntervalMs == 0L) {
+            long eff = isMacHost ? 12L : 8L;
+            return "BT Report Rate: Auto (" + eff + " ms · " + (isMacHost ? "macOS" : "Win/Lin") + ")";
+        }
         return "BT Report Rate: " + btMouseIntervalMs + " ms (up to "
                 + (1000 / btMouseIntervalMs) + " Hz)";
     }

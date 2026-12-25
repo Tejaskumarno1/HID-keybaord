@@ -551,6 +551,7 @@ let dragOffX = 0, dragOffY = 0;
 let zoomPct = 100;
 let totalPkts = 0;
 let dropCount = 0;
+let pauseCount = 0;
 let maxStallMs = 0;
 let btLiveMode = false;
 let lastBtMoveMs = null;
@@ -717,7 +718,7 @@ function handleButton(btn, down) {
 
 document.getElementById('btn-bt-mode').onclick = () => {
   btLiveMode = !btLiveMode;
-  totalPkts = 0; dropCount = 0; maxStallMs = 0; lastBtMoveMs = null;
+  totalPkts = 0; dropCount = 0; pauseCount = 0; maxStallMs = 0; lastBtMoveMs = null;
   dtHistory = []; allDeltas = []; moveTimes = [];
   document.getElementById('mode-val').textContent = btLiveMode ? 'BT LIVE OS' : 'WIFI SIM';
   document.getElementById('btn-bt-mode').textContent = btLiveMode ? 'Switch to Wi-Fi Sim' : 'Switch to BT Live Capture';
@@ -738,7 +739,9 @@ document.getElementById('btn-save').onclick = async () => {
     saved_at: new Date().toISOString(),
     packets: totalPkts,
     samples: allDeltas.length,
-    drops_gt_35ms: dropCount,
+    drops_35_to_180ms: dropCount,
+    pauses_gt_180ms: pauseCount,
+    drops_gt_35ms: dropCount + pauseCount,
     avg_ms: Number(avg.toFixed(2)),
     p50_ms: Number(p50.toFixed(2)),
     p95_ms: Number(p95.toFixed(2)),
@@ -771,13 +774,18 @@ stage.addEventListener('pointermove', (e) => {
     if (lastBtMoveMs !== null) {
       const dt = t - lastBtMoveMs;
       if (dt > 0 && dt < 400) {
-        dtHistory.push(dt);
-        allDeltas.push(Number(dt.toFixed(2)));
-        if (dtHistory.length > 80) dtHistory.shift();
-        if (dt > maxStallMs) maxStallMs = dt;
-        if (dt > 35) {
-          dropCount++;
-          logLine(`[BT STALL] ${dt.toFixed(1)} ms gap`);
+        if (dt > 180) {
+          pauseCount++;
+          logLine(`[PAUSE] ${dt.toFixed(1)} ms (finger lift / scan)`);
+        } else {
+          dtHistory.push(dt);
+          allDeltas.push(Number(dt.toFixed(2)));
+          if (dtHistory.length > 80) dtHistory.shift();
+          if (dt > maxStallMs) maxStallMs = dt;
+          if (dt > 35) {
+            dropCount++;
+            logLine(`[BT STALL] ${dt.toFixed(1)} ms gap`);
+          }
         }
       }
     }
@@ -794,7 +802,7 @@ document.getElementById('btn-center').onclick = () => {
   updateCursor();
 };
 document.getElementById('btn-reset').onclick = () => {
-  totalPkts = 0; dropCount = 0; maxStallMs = 0; lastBtMoveMs = null;
+  totalPkts = 0; dropCount = 0; pauseCount = 0; maxStallMs = 0; lastBtMoveMs = null;
   dtHistory = []; allDeltas = []; moveTimes = [];
   document.querySelectorAll('.corner-target').forEach(e => e.classList.remove('hit'));
   document.querySelectorAll('.sniper-btn').forEach(e => e.classList.remove('clicked'));
